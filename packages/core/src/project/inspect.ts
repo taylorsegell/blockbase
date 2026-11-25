@@ -1,5 +1,5 @@
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
-import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CONTRACT_VERSION, type ProjectEvidence, type ProjectProfile } from '@blockbase/contracts';
 import { PROJECT_ERROR_CODES, ProjectInspectionError } from './errors.js';
 import type { ProjectInspectionOptions } from './types.js';
@@ -126,10 +126,11 @@ function tokenDefinitions(path: string, text: string): Map<string, TokenDefiniti
     const lastMedia = context.lastIndexOf('@media');
     const lastClose = context.lastIndexOf('}');
     const mode = lastMedia > lastClose && /prefers-color-scheme\s*:\s*dark/i.test(context.slice(lastMedia)) ? 'dark' : readMode(block[1]);
+    const bodyOffset = block.index + block[0].indexOf('{') + 1;
     const declarations = /(--[A-Za-z0-9_-]+)\s*:\s*([^;]+)\s*;?/g;
     let declaration: RegExpExecArray | null;
     while ((declaration = declarations.exec(block[2])) !== null) {
-      const definition: TokenDefinition = { path, line: lineAt(text, block.index + declaration.index), value: declaration[2].trim(), mode };
+      const definition: TokenDefinition = { path, line: lineAt(text, bodyOffset + declaration.index), value: declaration[2].trim(), mode };
       const existing = definitions.get(declaration[1]) ?? [];
       existing.push(definition);
       definitions.set(declaration[1], existing);
@@ -189,15 +190,22 @@ function frameworkFor(all: { runtime: Record<string, string>; development: Recor
   return { name: 'react', version: dependencyVersion(all, 'react') };
 }
 
+async function pathWithinProject(root: string, path: string): Promise<string | undefined> {
+  const resolved = await realpath(path);
+  const rel = relative(root, resolved);
+  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? undefined : resolved;
+}
+
 async function readAllowlisted(root: string, relativePath: string, maxBytes: number): Promise<ReadResult | undefined> {
   const path = join(root, relativePath);
   try {
     const info = await lstat(path);
     if (!info.isFile() || info.isSymbolicLink()) return undefined;
     if (info.size > maxBytes) return { path: relativePath };
-    if (relative(resolve(root), resolve(path)).startsWith(`..${sep}`)) return undefined;
+    const canonical = await pathWithinProject(root, path);
+    if (!canonical) return undefined;
     if (relativePath.endsWith('.lockb')) return { path: relativePath, binary: true };
-    return { path: relativePath, text: await readFile(path, 'utf8') };
+    return { path: relativePath, text: await readFile(canonical, 'utf8') };
   } catch {
     return undefined;
   }
@@ -209,7 +217,11 @@ async function sampleComponents(root: string, directory: string, limit: number):
   while (queue.length > 0 && result.length < limit) {
     const current = queue.shift()!;
     let entries;
-    try { entries = (await readdir(current.path, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name)); } catch { continue; }
+    try {
+      const canonical = await pathWithinProject(root, current.path);
+      if (!canonical) continue;
+      entries = (await readdir(canonical, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+    } catch { continue; }
     for (const entry of entries) {
       if (result.length >= limit || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
       const path = join(current.path, entry.name);

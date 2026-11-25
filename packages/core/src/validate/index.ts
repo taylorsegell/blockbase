@@ -2,11 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { parseAdaptationBundle, parseValidationResult, type AdaptationBundle, type ValidationResult } from '@blockbase/contracts';
+import { sha256 } from '../import/local.js';
 import { createApplyPlan, AdaptationError } from '../adapt/index.js';
 
 export type ValidationOptions = {
   projectPath?: string;
   timeoutMs?: number;
+  mode?: 'applied';
 };
 
 export class ValidationError extends Error {
@@ -64,23 +66,32 @@ function boundedFixes(commands: ValidationResult['commands']): NonNullable<Valid
 export async function validateAdaptation(bundle: AdaptationBundle, options: ValidationOptions = {}): Promise<ValidationResult> {
   const projectPath = resolve(options.projectPath ?? bundle.projectPath);
   if (bundle.projectPath && resolve(bundle.projectPath) !== projectPath) throw new ValidationError('VALIDATE_PROJECT_MISMATCH', 'The validation project does not match the bundle project.', { expected: bundle.projectPath, received: projectPath });
-  let plan;
+  let blocked: string[];
   try {
     parseAdaptationBundle(bundle);
-    plan = await createApplyPlan({ ...bundle, projectPath });
+    const plan = await createApplyPlan({ ...bundle, projectPath });
+    if (options.mode === 'applied') {
+      blocked = [];
+      for (const file of bundle.files) {
+        const content = await readFile(resolve(projectPath, file.path), 'utf8').catch(() => undefined);
+        if (content === undefined || sha256(content) !== file.contentHash) blocked.push(`${file.path}: installed content differs from the reviewed plan`);
+      }
+    } else {
+      blocked = plan.blocked;
+    }
   } catch (error) {
     if (error instanceof AdaptationError) throw new ValidationError(error.code, error.message, error.details);
     throw error;
   }
-  if (plan.blocked.length > 0) {
+  if (blocked.length > 0) {
     const result = {
       schemaVersion: '1' as const,
       bundleId: bundle.bundleId,
       status: 'blocked' as const,
-      commands: bundle.validationCommands.map((command) => ({ command, status: 'skipped' as const, output: plan.blocked.join('\n') })),
-      residuals: plan.blocked.slice().sort(),
+      commands: bundle.validationCommands.map((command) => ({ command, status: 'skipped' as const, output: blocked.join('\n') })),
+      residuals: blocked.slice().sort(),
       warnings: bundle.warnings.slice().sort(),
-      fixes: plan.blocked.slice(0, 3).map((item) => ({ path: item.split(':')[0], action: 'Re-prepare the adaptation and review the changed destination target.', reason: item })),
+      fixes: blocked.slice(0, 3).map((item) => ({ path: item.split(':')[0], action: 'Re-prepare the adaptation and review the changed destination target.', reason: item })),
     };
     return parseValidationResult(result);
   }

@@ -9,6 +9,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { createServer, searchForWorkspaceRoot, type InlineConfig } from 'vite';
 import { blockbaseCatalogPlugin } from './vite-plugin-blockbase-catalog.js';
 import { dumpSuspensePlugin } from './vite-plugin-dump-suspense.js';
+import { agentPanelDiscovery, startAgentPanel } from './agent-panel.js';
 
 export type PreviewServerOptions = {
   catalogRoot: string;
@@ -16,6 +17,7 @@ export type PreviewServerOptions = {
   host?: '127.0.0.1';
   allowedHosts?: string[];
   open?: boolean;
+  agent?: Parameters<typeof startAgentPanel>[3];
 };
 
 export type PreviewServer = {
@@ -137,6 +139,7 @@ function dependencyRoots(): string[] {
 export async function startPreviewServer(options: PreviewServerOptions): Promise<PreviewServer> {
   const catalogRoot = resolve(options.catalogRoot);
   let url = '';
+  let agentPanel: Awaited<ReturnType<typeof startAgentPanel>>;
   const config: InlineConfig = {
     root: previewRoot,
     configFile: false,
@@ -144,6 +147,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     // must never land in the catalog.
     cacheDir: viteCacheDir(),
     plugins: [
+      agentPanelDiscovery(() => agentPanel?.url),
       dumpSuspensePlugin(),
       blockbaseCatalogPlugin({ catalogRoot, previewRoot, getUrl: () => url }),
       react(),
@@ -181,10 +185,18 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
   const address = server.httpServer?.address() as AddressInfo | null;
   const port = address?.port ?? options.port;
   url = `http://127.0.0.1:${port}/`;
+  try {
+    agentPanel = await startAgentPanel(catalogRoot, previewRoot, () => new URL(url).origin, options.agent);
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
   return {
     url,
     port,
     catalogRoot,
-    close: () => server.close(),
+    async close() {
+      await Promise.all([server.close(), agentPanel?.close()]);
+    },
   };
 }

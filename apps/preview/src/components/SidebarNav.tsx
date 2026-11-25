@@ -268,3 +268,39 @@ function SidebarBadge({ children }: { children: ReactNode }) {
     </span>
   );
 }
+
+export type SidebarMode = 'catalog' | 'agent';
+
+export function SidebarModeTabs({ mode, onChange }: { mode: SidebarMode; onChange: (mode: SidebarMode) => void }) {
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const next = event.key === 'Home' ? 'catalog' : event.key === 'End' ? 'agent'
+      : ['ArrowLeft', 'ArrowRight'].includes(event.key) ? (mode === 'catalog' ? 'agent' : 'catalog') : undefined;
+    if (!next) return;
+    event.preventDefault();
+    onChange(next);
+    event.currentTarget.querySelector<HTMLButtonElement>(`#sidebar-${next}-tab`)?.focus();
+  }
+
+  return (
+    <div role="tablist" aria-label="Sidebar view" onKeyDown={onKeyDown} className="mt-2 grid grid-cols-2 gap-1 rounded-md border bg-muted/50 p-0.5">
+      {(['catalog', 'agent'] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          role="tab"
+          id={`sidebar-${value}-tab`}
+          aria-controls={`sidebar-${value}-panel`}
+          aria-selected={mode === value}
+          tabIndex={mode === value ? 0 : -1}
+          onClick={() => onChange(value)}
+          className={cn(
+            'h-7 rounded-sm text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            mode === value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {value === 'catalog' ? 'Catalog' : 'Agent'}
+        </button>
+      ))}
+    </div>
+  );
+}
