@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "blockbase-mcp": "dist/index.js"
+    "blockbase-mcp": "dist/index.js",
+    "blockbase-agent-host": "dist/agent-host-cli.js"
   },
   "files": [
     "dist",
@@ -19,6 +20,10 @@
     "./server": {
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
+    },
+    "./agent-host": {
+      "types": "./dist/agent-host.d.ts",
+      "import": "./dist/agent-host.js"
     }
   },
   "scripts": {
@@ -27,6 +32,7 @@
     "test": "pnpm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.6.0",
     "@blockbase/contracts": "workspace:*",
     "@blockbase/core": "workspace:*",
     "@modelcontextprotocol/sdk": "1.30.0",

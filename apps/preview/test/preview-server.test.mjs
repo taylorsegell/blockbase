@@ -184,6 +184,23 @@ test('a new component.json refreshes the catalog and the virtual module', async 
   assert.equal((await json('/api/health')).body.count, 2);
 });
 
+test('a revision refresh serves the selected source through the cache-busted virtual module', async () => {
+  const componentId = 'cmp_fixture_second-card';
+  const before = (await json('/api/catalog')).body.entries.find((entry) => entry.componentId === componentId);
+  const source = join(dir, 'SecondCard.tsx');
+  await writeFile(source, 'export function SecondCard() { return <div>updated second card</div>; }\n');
+  const updated = await importSource(source, { catalogRoot, namespace: 'fixture', slug: 'second-card', displayName: 'SecondCard' });
+  assert.notEqual(updated.revisionId, before.revisionId);
+  await until(async () => (await json('/api/catalog')).body.entries.some(
+    ({ componentId: id, revisionId }) => id === componentId && revisionId === updated.revisionId), 'catalog revision update');
+  const reply = await fetch(`${base}/@id/__x00__virtual:blockbase-catalog?t=${Date.now()}`);
+  assert.equal(reply.status, 200);
+  const module = await reply.text();
+  assert(module.includes(updated.revisionId));
+  assert(module.includes(updated.revisionId.slice('sha256:'.length) + '/original/SecondCard.tsx'));
+  assert(!module.includes(before.revisionId));
+});
+
 test('a demo.tsx beside component.json is served as the preview and imports the block through @block', async () => {
   const demoPath = join(catalogRoot, 'components', 'fixture', 'first-card', 'demo.tsx');
   await writeFile(demoPath, `import { FirstCard } from '@block';\nexport default function Demo() { return <FirstCard />; }\n`);

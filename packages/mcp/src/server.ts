@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { defaultCatalogRoot, type CompatibilityInput, type ComponentInspection, type ProjectProfile } from '@blockbase/core';
 import {
   type AdaptationBundle,
+  type ComponentManifest,
   CONTRACT_VERSION,
   parseAdaptationBundle,
   parseProjectProfile,
@@ -36,6 +37,9 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { prepareAgentAdaptation, type AgentDestination } from './agent-adaptation.js';
+import { blockPinSchema, requireRevisionFiles } from './agent-turn-context.js';
+import { catalogRevisionSchema } from './agent-tool-evidence.js';
 
 const TOOL_VERSION = CONTRACT_VERSION;
 const DEFAULT_SERVER_VERSION = '0.1.0';
@@ -53,24 +57,15 @@ const filtersSchema = z.object({
 
 const catalogRootSchema = z.string().min(1).optional();
 
+const scopedSearchInput = { query: z.string().min(1), filters: filtersSchema };
 const searchInputSchema = {
-  query: z.string().min(1),
-  filters: filtersSchema,
+  ...scopedSearchInput,
   project_path: z.string().min(1).optional(),
   catalog_root: catalogRootSchema,
 };
 
-const getComponentInputSchema = {
-  id: z.string().min(1),
-  revision: z.string().min(1).optional(),
-  catalog_root: catalogRootSchema,
-};
-
-const getComponentPackageInputSchema = {
-  id: z.string().min(1),
-  revision: z.string().min(1).optional(),
-  catalog_root: catalogRootSchema,
-};
+const scopedLookupInput = { id: z.string().min(1), revision: catalogRevisionSchema.optional() };
+const componentLookupInput = { id: scopedLookupInput.id, revision: z.string().min(1).optional(), catalog_root: catalogRootSchema };
 
 const inspectProjectInputSchema = {
   project_path: z.string().min(1),
@@ -102,6 +97,9 @@ export type McpServices = {
 
 export type McpServerOptions = {
   catalogRoot?: string;
+  catalogReadOnly?: boolean;
+  catalogSelectionFile?: string;
+  adaptationDestinations?: AgentDestination[];
   serverName?: string;
   serverVersion?: string;
   services?: Partial<McpServices>;
@@ -359,6 +357,14 @@ function compatibilityFor(filters: Filters, project: ProjectProfile | undefined)
   };
 }
 
+function scopedManifest(manifest: ComponentManifest): ComponentManifest {
+  const { locator } = manifest.provenance;
+  if (/^https?:\/\//i.test(locator) || locator === '<stdin>') return manifest;
+  return { ...manifest, provenance: { ...manifest.provenance, locator: '<local source>' } };
+}
+
+class RevisionPinError extends Error {}
+
 function registerTools(server: McpServer, options: McpServerOptions): void {
   const services: McpServices = {
     searchComponents,
@@ -368,49 +374,108 @@ function registerTools(server: McpServer, options: McpServerOptions): void {
     validateAdaptation,
     ...options.services,
   };
-  const bundles = new Map<string, AdaptationBundle>();
+  const scoped = options.catalogReadOnly === true;
+  const catalogRoot = (override?: string) => rootFor(scoped ? undefined : override, options.catalogRoot);
+  async function selection() {
+    return scoped && options.catalogSelectionFile
+      ? blockPinSchema.extend({ destinationId: z.string().optional() }).nullable().parse(JSON.parse(await readFile(options.catalogSelectionFile, 'utf8')))
+      : null;
+  }
+
+  async function inspect(root: string, id: string, revision?: string) {
+    const selected = await selection();
+    if (!selected) return services.inspectComponent(root, id, revision);
+
+    // Resolve aliases against the index before applying the pin to the canonical selected ID.
+    if (id !== selected.componentId) {
+      const current = await services.inspectComponent(root, id);
+      if (current.componentId !== selected.componentId) {
+        return revision ? services.inspectComponent(root, id, revision) : current;
+      }
+    }
+    if (revision && revision !== selected.revisionId) {
+      throw new RevisionPinError('The selected component is pinned to the turn revision.');
+    }
+    const result = await services.inspectComponent(root, id, selected.revisionId);
+    await requireRevisionFiles(result);
+    return result;
+  }
+
+  const failure = (error: unknown) => {
+    if (!scoped) return toolError(error);
+    const code = error instanceof RevisionPinError ? 'REVISION_PIN_MISMATCH'
+      : error instanceof IndexError && error.code === 'COMPONENT_NOT_FOUND' && 'revision' in error.details
+        ? 'REVISION_NOT_FOUND' : errorCode(error);
+    return { isError: true, content: [{ type: 'text' as const, text: code }] };
+  };
 
   server.registerTool('search_components', {
     description: 'Search the versioned Blockbase component index.',
-    inputSchema: searchInputSchema,
-  }, async (input) => {
+    inputSchema: scoped ? scopedSearchInput : searchInputSchema,
+  }, async (input: z.infer<z.ZodObject<typeof searchInputSchema>>) => {
     try {
-      const project = input.project_path ? await services.inspectProject(input.project_path) : undefined;
-      const result: SearchResponse = await services.searchComponents(rootFor(input.catalog_root, options.catalogRoot), input.query, {
+      const project = !scoped && input.project_path ? await services.inspectProject(input.project_path) : undefined;
+      const result: SearchResponse = await services.searchComponents(catalogRoot(input.catalog_root), input.query, {
         ...(input.filters?.limit !== undefined ? { limit: input.filters.limit } : {}),
         ...(input.filters?.confidence_margin !== undefined ? { confidenceMargin: input.filters.confidence_margin } : {}),
         ...(compatibilityFor(input.filters, project) ? { compatibility: compatibilityFor(input.filters, project) } : {}),
       });
-      return toolSuccess(result);
+      return toolSuccess(scoped ? { ...result, recoveryActions: [] } : result);
     } catch (error) {
-      return toolError(error);
+      return failure(error);
     }
   });
 
   server.registerTool('get_component', {
     description: 'Inspect an exact component ID or alias and immutable revision.',
-    inputSchema: getComponentInputSchema,
-  }, async (input) => {
+    inputSchema: scoped ? scopedLookupInput : componentLookupInput,
+  }, async (input: z.infer<z.ZodObject<typeof componentLookupInput>>) => {
     try {
-      const result = await services.inspectComponent(rootFor(input.catalog_root, options.catalogRoot), input.id, input.revision);
-      return toolSuccess(result);
+      const result = await inspect(catalogRoot(input.catalog_root), input.id, input.revision);
+      if (!scoped) return toolSuccess(result);
+      const { componentId, revisionId, manifest, lookup, schemaVersion } = result;
+      return toolSuccess({ componentId, revisionId, manifest: scopedManifest(manifest), lookup, schemaVersion });
     } catch (error) {
-      return toolError(error);
+      return failure(error);
     }
   });
 
   server.registerTool('get_component_package', {
     description: 'Retrieve an exact component revision as a self-contained, integrity-checked immutable package (source files and assets). Read-only; returns no server filesystem paths.',
-    inputSchema: getComponentPackageInputSchema,
-  }, async (input) => {
+    inputSchema: scoped ? scopedLookupInput : componentLookupInput,
+  }, async (input: z.infer<z.ZodObject<typeof componentLookupInput>>) => {
     try {
-      const inspection = await services.inspectComponent(rootFor(input.catalog_root, options.catalogRoot), input.id, input.revision);
+      const inspection = await inspect(catalogRoot(input.catalog_root), input.id, input.revision);
       const result = await buildRemoteComponentPackage(inspection);
-      return toolSuccess(result);
+      return toolSuccess(scoped ? { ...result, manifest: scopedManifest(result.manifest) } : result);
     } catch (error) {
-      return toolError(error);
+      return failure(error);
     }
   });
+
+  if (scoped) {
+    const destinations = options.adaptationDestinations;
+    if (!destinations?.length) return;
+    server.registerTool('inspect_project', { description: 'Inspect the destination explicitly selected for this turn.', inputSchema: z.object({}).strict() }, async () => {
+      try {
+        const selected = await selection();
+        const destination = destinations.find(({ id }) => id === selected?.destinationId);
+        if (!destination) return failure(new Error('No selected destination'));
+        return toolSuccess({ destinationId: destination.id, readyForPlanning: true, evidence: 'Use only the project evidence attached to the current turn.' });
+      } catch (error) { return failure(error); }
+    });
+    server.registerTool('prepare_adaptation', { description: 'Prepare a read-only adaptation of the selected revision for the selected destination. The user reviews and approves the proposal separately.', inputSchema: z.object({}).strict() }, async () => {
+      try {
+        const selected = await selection();
+        const destination = destinations.find(({ id }) => id === selected?.destinationId);
+        if (!selected || !destination) return failure(new Error('No selected destination'));
+        const { bundle, review } = await prepareAgentAdaptation(catalogRoot(), destination, selected);
+        return toolSuccess({ bundleId: bundle.bundleId, fileCount: review.files.length, requiresApproval: true });
+      } catch (error) { return failure(error); }
+    });
+    return;
+  }
+  const bundles = new Map<string, AdaptationBundle>();
 
   server.registerTool('inspect_project', {
     description: 'Inspect bounded destination project conventions and validation commands.',
@@ -470,6 +535,7 @@ function registerTools(server: McpServer, options: McpServerOptions): void {
 }
 
 export function createMcpServer(options: McpServerOptions = {}): McpServer {
+  if (options.catalogReadOnly && !options.catalogRoot) throw new RangeError('A scoped MCP server requires a catalog root.');
   const server = new McpServer({ name: options.serverName ?? 'blockbase', version: options.serverVersion ?? DEFAULT_SERVER_VERSION });
   registerTools(server, options);
   return server;

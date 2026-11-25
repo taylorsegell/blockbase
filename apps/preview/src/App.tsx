@@ -21,6 +21,7 @@ import { CollectionTabs } from './components/CollectionTabs';
 import { TagEditor } from './components/TagEditor';
 import { BlockHandoff, copyHandoff } from './components/BlockHandoff';
 import { CommandPalette, type PaletteItem } from './components/CommandPalette';
+import { SidebarAgent, type CatalogAgentView } from './components/SidebarAgent';
 import {
   SidebarFolder,
   SidebarFooter,
@@ -29,6 +30,8 @@ import {
   SidebarItem,
   SidebarKbd,
   SidebarLeaf,
+  SidebarModeTabs,
+  type SidebarMode,
 } from './components/SidebarNav';
 import { categoryLabel, categoryMark } from './components/category-mark';
 import { GenericBlock } from './render/GenericBlock';
@@ -150,6 +153,12 @@ function blockSearchText(block: CatalogEntry) {
 export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>('catalog');
+  const [agentOpened, setAgentOpened] = useState(false);
+  const showSidebarMode = (mode: SidebarMode) => {
+    if (mode === 'agent') setAgentOpened(true);
+    setSidebarMode(mode);
+  };
   const [route, setRoute] = useState(routeFromHash);
   // On phones the rail stacks above the stage; start it closed so the catalog leads.
   const [sidebarOpen, setSidebarOpen] = useState(
@@ -161,7 +170,7 @@ export function App() {
   const [removedCard, setRemovedCard] = useState<RemovedCollectionCard | null>(null);
   const [editingMembership, setEditingMembership] = useState(false);
   const undoRemovalRef = useRef<HTMLButtonElement>(null);
-  const { mode, setMode } = useTheme();
+  const { colorTheme, mode, setMode } = useTheme();
   const dark = mode === 'dark';
   const { entries, state, error, saveTags, collectionOp } = useLibrary();
   const catalogBlocks = useMemo(() => (entries ?? []).map(placeEntry), [entries]);
@@ -222,6 +231,7 @@ export function App() {
       }
       event.preventDefault();
       setSidebarOpen(true);
+      setSidebarMode('catalog');
       window.requestAnimationFrame(() => searchRef.current?.focus());
     };
     window.addEventListener('keydown', onKey);
@@ -319,6 +329,19 @@ export function App() {
   const openLightbox = (componentId: string, orderedIds: string[]) =>
     lightbox.open(componentId, orderedIds, `Open ${entriesById.get(componentId)?.displayName ?? ''}`);
   const showCollectionsNav = view === 'collections' || view === 'collection';
+  const agentView = useMemo<CatalogAgentView>(() => {
+    const details = { theme: `${colorTheme}-${mode}`, collectionId: activeCollection?.id };
+    if (active) return {
+      displayName: active.displayName,
+      context: {
+        view: 'block',
+        block: { componentId: active.componentId, revisionId: active.revisionId },
+        details: { ...details, preview: active.hasDemo ? 'demo' : 'component' },
+      },
+    };
+    return { context: route.blockRef ? null : { view, details } };
+  }, [active, activeCollection?.id, colorTheme, mode, route.blockRef, view]);
+
 
   const isSectionOpen = (key: string) => sectionOpen[key] ?? filtering;
 
@@ -549,120 +572,130 @@ export function App() {
               onClick={goHome}
             />
           )}
-          {view === 'catalog' ? (
-            <label className="sidebar-nav-row group mt-2 flex items-center gap-2.5 rounded-[6px] px-2.5 py-[7px] text-muted-foreground transition-colors focus-within:bg-foreground/5 focus-within:text-foreground hover:bg-foreground/5">
-              <Search aria-hidden={true} strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground/80" />
-              <input
-                ref={searchRef}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                aria-label="Filter blocks"
-                placeholder="Filter blocks"
-                className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+          <SidebarModeTabs mode={sidebarMode} onChange={showSidebarMode} />
+        </div>
+        <div id="sidebar-catalog-panel" role="tabpanel" aria-labelledby="sidebar-catalog-tab" hidden={sidebarMode !== 'catalog'}
+          className={sidebarMode === 'catalog' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+        >
+          <div className="px-3">
+            {view === 'catalog' ? (
+              <label className="sidebar-nav-row group mt-2 flex items-center gap-2.5 rounded-[6px] px-2.5 py-[7px] text-muted-foreground transition-colors focus-within:bg-foreground/5 focus-within:text-foreground hover:bg-foreground/5">
+                <Search aria-hidden={true} strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground/80" />
+                <input
+                  ref={searchRef}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  aria-label="Filter blocks"
+                  placeholder="Filter blocks"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+                />
+                <SidebarKbd>/</SidebarKbd>
+              </label>
+            ) : null}
+            <div className="mt-0.5 flex flex-col gap-0.5">
+              <SidebarItem
+                icon={LayoutDashboard}
+                title="Home"
+                active={atHome && !route.category}
+                onSelect={goHome}
               />
-              <SidebarKbd>/</SidebarKbd>
-            </label>
-          ) : null}
-          <div className="mt-0.5 flex flex-col gap-0.5">
-            <SidebarItem
-              icon={LayoutDashboard}
-              title="Home"
-              active={atHome && !route.category}
-              onSelect={goHome}
-            />
-            <SidebarItem
-              icon={Library}
-              title="Collections"
-              badge={state.collections.length}
-              active={view === 'collections'}
-              onSelect={openCollections}
-            />
+              <SidebarItem
+                icon={Library}
+                title="Collections"
+                badge={state.collections.length}
+                active={view === 'collections'}
+                onSelect={openCollections}
+              />
+            </div>
+          </div>
+          <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4">
+            {showCollectionsNav ? (
+              <SidebarGroup heading="Collections">
+                <CollectionTabs
+                  collections={sidebarCollections}
+                  activeId={view === 'collection' ? route.collectionId : 'all'}
+                  includeAll={view === 'collection'}
+                  writable={writable}
+                  creating={false}
+                  draft={collectionDraft}
+                  onDraftChange={setCollectionDraft}
+                  onSelectAll={openCollections}
+                  onSelect={openCollection}
+                  onStartCreate={startCreateCollection}
+                  onCancelCreate={cancelCreateCollection}
+                  onSubmitCreate={() => void createNamedCollection()}
+                  showCreate={false}
+                />
+              </SidebarGroup>
+            ) : loading ? null : filtered.length === 0 ? (
+              <p className="px-2.5 py-6 text-[13px] text-muted-foreground">No blocks match that filter.</p>
+            ) : (
+              <nav aria-label="Block catalog" className="flex flex-col gap-4">
+                {groupedBuckets.map((bucket) => {
+                  const sections = grouped.filter((group) => group.bucket === bucket);
+                  const bucketCount = sections.reduce((sum, group) => sum + group.blocks.length, 0);
+
+                  return (
+                    <SidebarGroup
+                      key={bucketKey(bucket)}
+                      heading={bucketHeading(bucket)}
+                      count={bucketCount}
+                      expanded={isBucketOpen(bucket)}
+                      onExpandedChange={(expanded) => setSectionExpanded(bucketKey(bucket), expanded)}
+                    >
+                      {sections.map(({ key, category, label, blocks: categoryBlocks }) => {
+                        const isEagleEye = category === EAGLE_EYE_AVATAR_CATEGORY;
+                        const folder = (
+                          <SidebarFolder
+                            key={key}
+                            icon={categoryMark(category)}
+                            title={label}
+                            badge={categoryBlocks.length}
+                            expanded={isSectionOpen(key)}
+                            onExpandedChange={(expanded) => setSectionExpanded(key, expanded)}
+                          >
+                            {isEagleEye ? (
+                              <SidebarLeaf
+                                title="View all"
+                                active={route.category === category}
+                                onSelect={() => openCategory(category)}
+                              />
+                            ) : null}
+                            {categoryBlocks.map((block) => (
+                              <SidebarLeaf
+                                key={block.componentId}
+                                title={block.displayName}
+                                active={active?.componentId === block.componentId}
+                                onSelect={() => openBlock(block.componentId)}
+                              />
+                            ))}
+                          </SidebarFolder>
+                        );
+                        return isEagleEye ? (
+                          <SidebarFolder
+                            key={AI_AVATARS_KEY}
+                            icon={categoryMark('ai-avatars')}
+                            title="Avatars"
+                            badge={categoryBlocks.length}
+                            expanded={isSectionOpen(AI_AVATARS_KEY)}
+                            onExpandedChange={(expanded) => setSectionExpanded(AI_AVATARS_KEY, expanded)}
+                          >
+                            <div className="relative ms-5">{folder}</div>
+                          </SidebarFolder>
+                        ) : folder;
+                      })}
+                    </SidebarGroup>
+                  );
+                })}
+              </nav>
+            )}
           </div>
         </div>
-        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4">
-          {showCollectionsNav ? (
-            <SidebarGroup heading="Collections">
-              <CollectionTabs
-                collections={sidebarCollections}
-                activeId={view === 'collection' ? route.collectionId : 'all'}
-                includeAll={view === 'collection'}
-                writable={writable}
-                creating={false}
-                draft={collectionDraft}
-                onDraftChange={setCollectionDraft}
-                onSelectAll={openCollections}
-                onSelect={openCollection}
-                onStartCreate={startCreateCollection}
-                onCancelCreate={cancelCreateCollection}
-                onSubmitCreate={() => void createNamedCollection()}
-                showCreate={false}
-              />
-            </SidebarGroup>
-          ) : loading ? null : filtered.length === 0 ? (
-            <p className="px-2.5 py-6 text-[13px] text-muted-foreground">No blocks match that filter.</p>
-          ) : (
-            <nav aria-label="Block catalog" className="flex flex-col gap-4">
-              {groupedBuckets.map((bucket) => {
-                const sections = grouped.filter((group) => group.bucket === bucket);
-                const bucketCount = sections.reduce((sum, group) => sum + group.blocks.length, 0);
-
-                return (
-                  <SidebarGroup
-                    key={bucketKey(bucket)}
-                    heading={bucketHeading(bucket)}
-                    count={bucketCount}
-                    expanded={isBucketOpen(bucket)}
-                    onExpandedChange={(expanded) => setSectionExpanded(bucketKey(bucket), expanded)}
-                  >
-                    {sections.map(({ key, category, label, blocks: categoryBlocks }) => {
-                      const isEagleEye = category === EAGLE_EYE_AVATAR_CATEGORY;
-                      const folder = (
-                        <SidebarFolder
-                          key={key}
-                          icon={categoryMark(category)}
-                          title={label}
-                          badge={categoryBlocks.length}
-                          expanded={isSectionOpen(key)}
-                          onExpandedChange={(expanded) => setSectionExpanded(key, expanded)}
-                        >
-                          {isEagleEye ? (
-                            <SidebarLeaf
-                              title="View all"
-                              active={route.category === category}
-                              onSelect={() => openCategory(category)}
-                            />
-                          ) : null}
-                          {categoryBlocks.map((block) => (
-                            <SidebarLeaf
-                              key={block.componentId}
-                              title={block.displayName}
-                              active={active?.componentId === block.componentId}
-                              onSelect={() => openBlock(block.componentId)}
-                            />
-                          ))}
-                        </SidebarFolder>
-                      );
-                      return isEagleEye ? (
-                        <SidebarFolder
-                          key={AI_AVATARS_KEY}
-                          icon={categoryMark('ai-avatars')}
-                          title="Avatars"
-                          badge={categoryBlocks.length}
-                          expanded={isSectionOpen(AI_AVATARS_KEY)}
-                          onExpandedChange={(expanded) => setSectionExpanded(AI_AVATARS_KEY, expanded)}
-                        >
-                          <div className="relative ms-5">{folder}</div>
-                        </SidebarFolder>
-                      ) : folder;
-                    })}
-                  </SidebarGroup>
-                );
-              })}
-            </nav>
-          )}
-        </div>
+        {agentOpened ? <SidebarAgent selected={sidebarMode === 'agent'} view={agentView} dark={dark} /> : (
+          <section id="sidebar-agent-panel" role="tabpanel" aria-labelledby="sidebar-agent-tab" hidden />
+        )}
         <SidebarFooter>
-          {view === 'catalog' ? (
+          {sidebarMode === 'catalog' && view === 'catalog' ? (
             <SidebarItem
               icon={ChevronsDownUp}
               title="Collapse all"
@@ -812,8 +845,8 @@ export function App() {
                 className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10"
                 data-jarvis-preview={active.category === 'jarvis' && active.slug !== 'jarvis-chat-shell' ? '' : undefined}
               >
-                <PreviewFrame blockKey={active.componentId}>
-                  <GenericBlock key={active.componentId} entry={active} />
+                <PreviewFrame blockKey={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}>
+                  <GenericBlock key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`} entry={active} />
                 </PreviewFrame>
               </div>
             </div>

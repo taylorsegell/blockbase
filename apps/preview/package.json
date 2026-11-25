@@ -19,8 +19,8 @@
     }
   },
   "scripts": {
-    "build": "pnpm --filter @blockbase/contracts build && pnpm --filter @blockbase/core build && tsc -p tsconfig.server.json",
-    "typecheck": "pnpm --filter @blockbase/contracts build && pnpm --filter @blockbase/core build && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "build": "pnpm --filter @blockbase/contracts build && pnpm --filter @blockbase/core build && pnpm --filter @blockbase/mcp build && tsc -p tsconfig.server.json && vite build --config vite.agent.config.ts",
+    "typecheck": "pnpm --filter @blockbase/contracts build && pnpm --filter @blockbase/core build && pnpm --filter @blockbase/mcp build && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.json --noEmit",
     "test": "pnpm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
@@ -28,6 +28,7 @@
     "@base-ui/react": "^1.8.0",
     "@blockbase/contracts": "workspace:*",
     "@blockbase/core": "workspace:*",
+    "@blockbase/mcp": "workspace:*",
     "@fontsource-variable/inter": "^5.3.0",
     "@radix-ui/react-menubar": "^1.1.16",
     "@radix-ui/react-slot": "^1.2.3",

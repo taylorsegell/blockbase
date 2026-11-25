@@ -1,5 +1,5 @@
 import { Component, useEffect, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
-import { demos, loaders } from 'virtual:blockbase-catalog';
+import * as initialCatalog from 'virtual:blockbase-catalog';
 import type { CatalogEntry } from '../library/types';
 import { JarvisButtonPreview, JarvisComposerPreview } from './JarvisPreviews';
 
@@ -53,35 +53,35 @@ export function GenericBlock({ entry }: { entry: CatalogEntry }) {
   useEffect(() => {
     let cancelled = false;
     setLoaded(null);
-    const demo = demos[entry.componentId];
-    const load = demo ?? loaders[entry.componentId];
-    if (!load) {
-      setLoaded({ error: new Error(entry.entryPoint ? 'No loader is registered for this component yet; the page reloads when the catalog changes.' : 'No entry point could be determined for this component.') });
-      // The virtual module is imported statically, so a component added after load needs a fresh page.
-      const hot = import.meta.hot;
-      const reload = () => window.location.reload();
-      if (entry.entryPoint) hot?.on('blockbase:catalog-changed', reload);
-      return () => {
-        cancelled = true;
-        hot?.off?.('blockbase:catalog-changed', reload);
-      };
+    async function loadBlock() {
+      let catalog = initialCatalog;
+      if (!catalog.entries.some(({ componentId, revisionId, hasDemo }) =>
+        componentId === entry.componentId && revisionId === entry.revisionId && hasDemo === entry.hasDemo)) {
+        // The catalog watcher invalidates this Vite module before publishing updated entries.
+        // Bypass the browser's module cache when an already-open page sees a new revision.
+        const url = `/@id/__x00__virtual:blockbase-catalog?t=${Date.now()}`;
+        catalog = await import(/* @vite-ignore */ url);
+        const selected = catalog.entries.find(({ componentId }) => componentId === entry.componentId);
+        if (selected?.revisionId !== entry.revisionId || selected.hasDemo !== entry.hasDemo) {
+          throw new Error('The selected preview revision is unavailable.');
+        }
+      }
+      const demo = catalog.demos[entry.componentId];
+      const load = demo ?? catalog.loaders[entry.componentId];
+      if (!load) throw new Error(entry.entryPoint
+        ? 'No loader is registered for this component yet.'
+        : 'No entry point could be determined for this component.');
+      const exports = await load() as Record<string, unknown>;
+      // A demo's default export already supplies the props, so it is rendered as-is.
+      const Block = demo ? (isComponent(exports.default) ? exports.default : undefined) : pickExport(exports, entry.displayName);
+      if (!Block) throw new Error(demo ? 'demo.tsx has no default export.' : 'The entry module exports no component.');
+      if (!cancelled) setLoaded({ Block, isDemo: Boolean(demo) });
     }
-    load().then(
-      (mod) => {
-        if (cancelled) return;
-        const exports = mod as Record<string, unknown>;
-        // A demo's default export already supplies the props, so it is rendered as-is.
-        const Block = demo ? (isComponent(exports.default) ? exports.default : undefined) : pickExport(exports, entry.displayName);
-        setLoaded(Block ? { Block, isDemo: Boolean(demo) } : { error: new Error(demo ? 'demo.tsx has no default export.' : 'The entry module exports no component.') });
-      },
-      (error) => {
-        if (!cancelled) setLoaded({ error: error instanceof Error ? error : new Error(String(error)) });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [entry.componentId, entry.displayName, entry.entryPoint]);
+    void loadBlock().catch((error: unknown) => {
+      if (!cancelled) setLoaded({ error: error instanceof Error ? error : new Error(String(error)) });
+    });
+    return () => { cancelled = true; };
+  }, [entry.componentId, entry.displayName, entry.entryPoint, entry.hasDemo, entry.revisionId]);
 
   if (!loaded) return <p className="text-sm text-muted-foreground">Loading block…</p>;
   if ('error' in loaded) return <Failure error={loaded.error} entry={entry} />;
