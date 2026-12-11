@@ -1,9 +1,11 @@
+import { aiChatSection } from '@blockbase/contracts';
 import type { CatalogEntry } from '../library/types';
 
 // Brick, build, creation, then AI. Anything else follows alphabetically, then
 // blocks without a bucket (new imports) last.
 export const BUCKET_ORDER = ['brick', 'build', 'creation', 'ai'] as const;
 export const IMPORTED_BUCKET = 'imported';
+export const EAGLE_EYE_AVATAR_CATEGORY = 'ai-eagle-eye-avatars';
 
 // Default home for each category, by its role on a page: brick is a visual
 // primitive, build is an interactive component, creation is a page section.
@@ -22,6 +24,10 @@ const CATEGORY_BUCKET: Record<string, string> = {
   'scroll-reveal': 'brick',
   tags: 'brick',
   texts: 'brick',
+  'data-viz': 'brick',
+  'media-maps': 'brick',
+  'motion-effects': 'brick',
+  typography: 'brick',
 
   buttons: 'build',
   cards: 'build',
@@ -37,6 +43,8 @@ const CATEGORY_BUCKET: Record<string, string> = {
   tabs: 'build',
   toggles: 'build',
   videos: 'build',
+  controls: 'build',
+  navigation: 'build',
 
   'calls-to-action': 'creation',
   clients: 'creation',
@@ -54,20 +62,18 @@ const CATEGORY_BUCKET: Record<string, string> = {
   'team-sections': 'creation',
   testimonials: 'creation',
   timelines: 'creation',
-};
-
-// AI chat blocks span every level, so they get their own bucket and the level
-// they were filed under becomes the category.
-const AI_CHAT_SECTION: Record<string, string> = {
-  brick: 'ai-signals',
-  build: 'ai-parts',
-  creation: 'ai-screens',
+  editorial: 'creation',
+  'social-proof': 'creation',
+  states: 'creation',
 };
 
 /** Where a block sits in the catalog by default: its bucket and display category. */
-export function placeEntry<T extends Pick<CatalogEntry, 'bucket' | 'category'>>(entry: T): T {
+export function placeEntry<T extends Pick<CatalogEntry, 'slug' | 'bucket' | 'category' | 'tags'>>(entry: T): T {
   if (entry.category === 'ai-chats') {
-    return { ...entry, bucket: 'ai', category: AI_CHAT_SECTION[entry.bucket ?? ''] ?? 'ai-parts' };
+    if (entry.tags.includes('eagle-eye') && entry.tags.includes('avatar')) {
+      return { ...entry, bucket: 'ai', category: EAGLE_EYE_AVATAR_CATEGORY };
+    }
+    return { ...entry, bucket: 'ai', category: aiChatSection(entry) };
   }
   const bucket = CATEGORY_BUCKET[entry.category];
   return bucket ? { ...entry, bucket } : entry;

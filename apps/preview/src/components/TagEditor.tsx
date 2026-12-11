@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from 'react';
+import { brandLabel } from '../lib/brand-label';
 
 function normalizeTags(raw: string[]): string[] {
   const out: string[] = [];
@@ -34,7 +35,7 @@ export function TagEditor({ tags, disabled, onChange, onFilterTag }: TagEditorPr
             onClick={() => onFilterTag(tag)}
             className={`${chipClass} transition-colors hover:text-foreground`}
           >
-            {tag}
+            {brandLabel(tag)}
           </button>
         ))}
       </div>
@@ -63,11 +64,11 @@ export function TagEditor({ tags, disabled, onChange, onFilterTag }: TagEditorPr
             onClick={() => onFilterTag(tag)}
             className="hover:text-foreground"
           >
-            {tag}
+            {brandLabel(tag)}
           </button>
           <button
             type="button"
-            aria-label={`Remove tag ${tag}`}
+            aria-label={`Remove tag ${brandLabel(tag)}`}
             onClick={() => onChange(tags.filter((item) => item !== tag))}
             className="text-muted-foreground hover:text-foreground"
           >

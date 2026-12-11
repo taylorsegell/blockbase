@@ -1,41 +1,32 @@
 ---
 name: blockbase-capture
-description: This skill should be used when the user asks to "import this component", "add this file to Blockbase", "capture this folder", "import this package", "import this 21st.dev paste", or "add this 21st.dev component". It imports a local file, directory, stdin paste, or 21st.dev paste through the blockbase CLI.
+description: Use when importing a React component, folder, or pasted code into the Blockbase catalog.
 metadata:
   version: 0.3.2
 ---
 
 # Blockbase capture
 
-Import a local component now. Leave the source bytes unchanged.
-
 Command contracts live at `../../references/commands/` relative to this skill directory.
 
-1. Keep the user's source boundary. A file, a directory, and stdin are different sources.
-2. Load `../../references/commands/import.md`.
-3. Decide whether the source is a 21st.dev paste (see below). If it is, follow the 21st.dev steps. Otherwise call `blockbase import <source> --json` with only the documented options. Do not rewrite the source or invent metadata.
-4. Report the JSON result, residuals, and warnings.
-5. Load `../../references/commands/catalog-validate.md` and call `blockbase catalog validate --json` after a successful import.
-6. Run `blockbase ui status --json`. When `data.running` is true, report the component id together with `data.url`. Do not start the server from this skill.
+1. Read `../../references/commands/import.md`. Preserve source bytes and inspect the source: generic text attachments containing React code are pastes, not components named after the attachment. Use the supplied or unambiguous exported name and a JavaScript/TypeScript entry point. For 21st.dev pastes, follow the reference's paste workflow; otherwise use the documented import options. Never ask for a source URL or license.
+2. Review the saved name, entry point, dependencies, and warnings. Assign and verify the category using **Categorize the capture** below.
+3. Read `../../references/commands/catalog-validate.md`, then run `blockbase catalog validate --json` and `blockbase ui status --json`.
+4. **Required before reporting completion:** Open each component's actual catalog page in a browser and inspect a screenshot of the rendered preview. Reload if the latest revision is missing. Check layout, sizing, styling, and clipping. Compare with the supplied reference or published demo when available. For interactive components, exercise one safe representative interaction and inspect its visible result. CLI success, catalog validation, and DOM or accessibility checks alone do not verify appearance.
+5. Diagnose visual failures and fix them when feasible. If styles are missing or incomplete, follow **Recover missing styles** below. After a fix, recheck the category, rerun catalog validation, reload the catalog page, and repeat the visual and interaction checks.
+6. Report the component ID, verified category, preview URL, what you saw, and any repairs. If category or preview verification is incomplete, report the entry as saved with the affected check incomplete and name the blocker. Do not start the server from this skill.
 
-## Recognizing a 21st.dev paste
+## Categorize the capture
 
-Treat pasted text as a 21st.dev paste when any of these is true. Do not ask the user to choose a mode.
+1. Read `../../references/commands/family-list.md` and run `blockbase family list --json` against the same catalog used for import. Use the names and slugs from `data.families`. Exclude `imported` and choose based on the component's primary UI purpose.
+2. If one family is clearly the best existing category, select it automatically. If the fit is uncertain, ask the user to pick from the four best existing options in ranked order, or all options if fewer than four exist. Give a brief reason for each and wait for the choice before assigning. If the list cannot be read or has no eligible families, report categorization as incomplete and explain why.
+3. Read `../../references/commands/inspect.md` and inspect the saved component. If its category differs from the selected slug, read `../../references/commands/family-set.md` and run `blockbase family set <component-id> --family <slug> --json` in the same catalog. The capture request authorizes assigning an existing family when the fit is clear. Use the user's choice when prompted. Never pass `--create`.
+4. Before reporting success, use `blockbase inspect <component-id> --json` to verify `data.manifest.category` exactly matches the selected slug. After a repair that reimports the component, check again and restore the selected family if needed. If assignment or readback fails or the category remains incorrect, report the capture as saved with categorization incomplete.
 
-- The user says it came from 21st.dev.
-- A fenced block where a line holding only a file name starts each file.
-- `// --- Component ---` style marker lines.
-- An "Install NPM dependencies" block.
-- Imports from `@/components/ui/`.
-- A "Built using" comment.
+## Recover missing styles
 
-## 21st.dev steps
+1. Check the stylesheet imports and supplied CSS against the broken preview. A stylesheet with keyframes but no rules for the component's class selectors can leave the markup functional and visibly unstyled.
+2. Find the matching published demo using a supplied link or a focused search by component name and author if known. A source URL is optional. Follow asset links from the published page or listing. For 21st.dev, check the linked demo bundle HTML for inline `<style>` blocks when the standalone stylesheet lacks the rules. Read the bundle as text and recover only CSS that matches the component, including its variables and animations. Do not run the downloaded bundle or guess missing styles.
+3. Stage a working copy with the recovered CSS at the path its import resolves to. Keep the original paste and revision intact. Use the documented directory import with the same namespace and slug to save a new revision, and include `--demo` if a demo was supplied. Report which styles came from the publisher and disclose any local preview adjustments. If you cannot verify a matching source for the missing CSS, report the remaining visual issue.
 
-1. Ask for anything the paste does not hold. When the paste has no file names, ask for a component name first. Ask for the page URL and the license. When the user gives no license, record `unknown`; never guess one. When the paste names an author, confirm it with the user.
-2. Pipe the paste to `blockbase import - --from 21st --json`, adding `--name`, `--source-url`, `--license`, `--author`, and `--tag` only as the user gave them.
-3. Messy pastes still import. Blockbase looks past invisible characters, stray spaces, odd fences, loose markers, decorated file names and a missing closing fence when it finds where each file starts and ends, and it never changes the code inside a file. Read `paste.normalizations` for what it tidied and `paste.suspicions` (also listed as `paste-suspect:<file>:<reason>` warnings) for what looks wrong. Tell the user about every suspicion in plain words with its file and line, for example "demo.tsx line 4 holds a replacement character, so a symbol was probably lost when it was copied." Never repair or guess the code. Suggest a clean re-copy only when something looks cut off, such as `truncated-tail`, `unterminated-fence`, `unbalanced-brackets` or `placeholder-ellipsis`.
-4. Only four reasons still stop an import with `IMPORT_PASTE_UNREADABLE`. They are `damaged:empty`, `format:too-large`, `format:no-code-found` and `format:no-component`. For the last one, when the user confirms the paste really holds code, split it by hand. Make a scratch folder, create one file per pasted file with its text exactly as pasted, and run `blockbase import <dir> --entry-point <file> --demo <file> --json` with the same provenance options. Tell the user you split it by hand and list the files you made. For the other three, tell the user what was missing and ask for the paste again.
-5. Report what you found, what you asked, and what was recorded: the component id, files and their roles, entry point, author, license, source URL, every demo rewrite from `demo.rewrites` (from and to), and every warning (`shadcn-missing`, `alias-unresolved`, `remote-url`, `paste-suspect`, and the `demo-` warnings).
-6. Continue with steps 5 and 6 above.
-
-If `import` is absent from the installed registry, report the workflow as unavailable. Do not parse the source yourself or write catalog files by hand.
+If `import` is unavailable, report that the workflow is unavailable. Do not write catalog files by hand.

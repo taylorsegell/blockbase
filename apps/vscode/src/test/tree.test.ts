@@ -91,6 +91,50 @@ describe("buildCatalogTree", () => {
     expect(placeEntry(component("x", "ai-chats", "creation")).category).toBe("ai-screens");
   });
 
+  it.each([
+    ["data-viz", "brick"],
+    ["media-maps", "brick"],
+    ["motion-effects", "brick"],
+    ["typography", "brick"],
+    ["controls", "build"],
+    ["navigation", "build"],
+    ["editorial", "creation"],
+    ["social-proof", "creation"],
+    ["states", "creation"],
+  ])("places the %s family in %s even without a saved bucket", (category, bucket) => {
+    expect(placeEntry(component("captured", category, null))).toMatchObject({ category, bucket });
+  });
+
+  it("groups Jarvis components from different AI sections together", () => {
+    const tree = buildCatalogTree({
+      ...list,
+      components: ["brick", "build", "creation"].map((bucket) => ({
+        ...component(`jarvis-${bucket}`, "ai-chats", bucket),
+        tags: ["jarvis"],
+      })),
+    });
+    const ai = group(tree, "AI");
+    expect(labels(ai.children)).toEqual(["Jarvis"]);
+    expect(labels(group(ai.children, "Jarvis").children)).toEqual(["jarvis-brick", "jarvis-build", "jarvis-creation"]);
+  });
+
+  it("keeps the tagged Handoff Beam with composers and voice blocks in Voice", () => {
+    const tree = buildCatalogTree({
+      ...list,
+      components: [
+        { ...component("handoff-beam", "ai-chats"), tags: ["voice"] },
+        component("prompt-composer", "ai-chats", "build"),
+        component("voice-input", "ai-chats", "build"),
+        component("voice-session", "ai-chats"),
+        component("memory-chips", "ai-chats", "build"),
+      ],
+    });
+    const ai = group(tree, "AI");
+    expect(labels(group(ai.children, "Composers").children)).toEqual(["handoff-beam", "prompt-composer"]);
+    expect(labels(group(ai.children, "Voice").children)).toEqual(["voice-input", "voice-session"]);
+    expect(labels(group(ai.children, "Prompt Controls & Launchers").children)).toEqual(["memory-chips"]);
+  });
+
   it("builds from the recorded envelope", async () => {
     const recordedList = await new BlockbaseCli(fakeRunner({ "catalog list": recorded.list() })).listCatalog();
     const tree = buildCatalogTree(recordedList);

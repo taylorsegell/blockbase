@@ -164,6 +164,13 @@ test('/api/* is served before the HTML fallback', async () => {
   assert.match(await html.text(), /<div id="root">/);
 });
 
+test('the frame URL is served by the HTML fallback', async () => {
+  const res = await fetch(`${base}/?frame=cmp_missing`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /^text\/html/);
+  assert.match(await res.text(), /<div id="root">/);
+});
+
 test('a new component.json refreshes the catalog and the virtual module', async () => {
   assert.equal((await json('/api/catalog')).body.entries.length, 1);
   await importCard('second-card', 'SecondCard');

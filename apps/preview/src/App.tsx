@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { handoffText } from '@blockbase/contracts';
 import {
   ChevronsDownUp,
   LayoutDashboard,
@@ -18,7 +19,8 @@ import { CollectionsHome } from './components/CollectionsHome';
 import { CollectionHome } from './components/CollectionHome';
 import { CollectionTabs } from './components/CollectionTabs';
 import { TagEditor } from './components/TagEditor';
-import { BlockHandoff } from './components/BlockHandoff';
+import { BlockHandoff, copyHandoff } from './components/BlockHandoff';
+import { CommandPalette, type PaletteItem } from './components/CommandPalette';
 import {
   SidebarFolder,
   SidebarFooter,
@@ -30,13 +32,34 @@ import {
 } from './components/SidebarNav';
 import { categoryLabel, categoryMark } from './components/category-mark';
 import { GenericBlock } from './render/GenericBlock';
+import { PreviewFrame } from './render/PreviewFrame';
 import { useLibrary } from './library/useLibrary';
-import { bucketHeading, bucketKey, bucketOf, compareBuckets, placeEntry, sectionKey } from './lib/buckets';
+import { usePreviewLightbox } from './hooks/usePreviewLightbox';
+import { PreviewLightbox } from './components/PreviewLightbox';
+import {
+  EAGLE_EYE_AVATAR_CATEGORY,
+  bucketHeading,
+  bucketKey,
+  bucketOf,
+  compareBuckets,
+  placeEntry,
+  sectionKey,
+} from './lib/buckets';
+import { brandLabel, tagLabels } from './lib/brand-label';
 import type { CatalogEntry, Collection } from './library/types';
 import './index.css';
+import './styles/jarvis-preview.css';
 import './styles/themes/index.css';
 
 type PreviewView = 'catalog' | 'collections' | 'collection';
+type RemovedCollectionCard = {
+  collectionId: string;
+  collectionTitle: string;
+  slug: string;
+  name: string;
+  index: number;
+  restoreError?: 'add' | 'reorder';
+};
 
 type PreviewRoute = {
   view: PreviewView;
@@ -49,6 +72,7 @@ type PreviewRoute = {
 };
 
 const NO_ROUTE = { blockRef: '', collectionId: '', category: '', bucket: '' };
+const AI_AVATARS_KEY = sectionKey('ai', 'avatars');
 
 // Does not need the catalog: block refs are resolved after the fetch.
 function routeFromHash(): PreviewRoute {
@@ -116,6 +140,13 @@ function tabClass(selected: boolean) {
   }`;
 }
 
+function blockSearchText(block: CatalogEntry) {
+  return [
+    block.slug, block.displayName, block.category, block.bucket ?? '',
+    brandLabel(block.namespace), ...block.tags, ...tagLabels(block.tags),
+  ].join(' ');
+}
+
 export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -127,11 +158,16 @@ export function App() {
   const [sectionOpen, setSectionOpen] = useState<Record<string, boolean>>({});
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [collectionDraft, setCollectionDraft] = useState('');
+  const [removedCard, setRemovedCard] = useState<RemovedCollectionCard | null>(null);
+  const [editingMembership, setEditingMembership] = useState(false);
+  const undoRemovalRef = useRef<HTMLButtonElement>(null);
   const { mode, setMode } = useTheme();
   const dark = mode === 'dark';
   const { entries, state, error, saveTags, collectionOp } = useLibrary();
   const catalogBlocks = useMemo(() => (entries ?? []).map(placeEntry), [entries]);
   const loading = entries === null;
+  const known = useMemo(() => new Set(catalogBlocks.map((b) => b.componentId)), [catalogBlocks]);
+  const entriesById = useMemo(() => new Map(catalogBlocks.map((b) => [b.componentId, b])), [catalogBlocks]);
   const writable = !loading;
   const view = route.view;
   const active = useMemo(
@@ -153,13 +189,18 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!active) return;
+    const eagleEyeRoute =
+      (active?.category ?? route.category) === EAGLE_EYE_AVATAR_CATEGORY;
+    if (!active && !eagleEyeRoute) return;
+    const bucket = active ? bucketOf(active) : 'ai';
+    const category = active?.category ?? route.category;
     setSectionOpen((open) => ({
       ...open,
-      [bucketKey(bucketOf(active))]: true,
-      [sectionKey(bucketOf(active), active.category)]: true,
+      [bucketKey(bucket)]: true,
+      [sectionKey(bucket, category)]: true,
+      ...(eagleEyeRoute ? { [AI_AVATARS_KEY]: true } : {}),
     }));
-  }, [active]);
+  }, [active, route.category]);
 
   useEffect(() => {
     if (!route.bucket) return;
@@ -190,12 +231,7 @@ export function App() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return catalogBlocks;
-    return catalogBlocks.filter((block) =>
-      [block.slug, block.displayName, block.category, block.bucket ?? '', ...block.tags]
-        .join(' ')
-        .toLowerCase()
-        .includes(q),
-    );
+    return catalogBlocks.filter((block) => blockSearchText(block).toLowerCase().includes(q));
   }, [catalogBlocks, query]);
 
   // Bucket first (brick, build, creation, others, imported), then category
@@ -235,18 +271,22 @@ export function App() {
   const favorites = state.collections.find((collection) => collection.id === 'favorites');
   const starred = Boolean(active && favorites?.slugs.includes(active.slug));
   const starDisabled = !writable || !active;
+  const collections = useMemo(
+    () => state.collections.map((collection) => ({ ...collection, title: brandLabel(collection.title) })),
+    [state.collections],
+  );
   const sidebarCollections = useMemo(() => {
-    const pinned = state.collections.filter((collection) => collection.id === 'favorites');
-    const rest = state.collections
+    const pinned = collections.filter((collection) => collection.id === 'favorites');
+    const rest = collections
       .filter((collection) => collection.id !== 'favorites')
       .sort((a, b) => a.title.localeCompare(b.title));
     return [...pinned, ...rest];
-  }, [state.collections]);
+  }, [collections]);
   const blockNames = useMemo(
     () => new Map(catalogBlocks.map((block) => [block.slug, block.displayName])),
     [catalogBlocks],
   );
-  const activeCollection = state.collections.find(
+  const activeCollection = collections.find(
     (collection) => collection.id === route.collectionId,
   );
   const collectionBlocks = useMemo(() => {
@@ -256,6 +296,28 @@ export function App() {
       return block ? [block] : [];
     });
   }, [activeCollection, catalogBlocks]);
+  // Lightbox order for a fresh tab or shared link: the hash route's unfiltered list.
+  const getFallbackIds = () => {
+    const current = routeFromHash();
+    if (current.view === 'collection') {
+      const collection = state.collections.find((item) => item.id === current.collectionId);
+      if (!collection) return [];
+      return collection.slugs.flatMap((item) => {
+        const block = catalogBlocks.find((entry) => entry.slug === item);
+        return block ? [block.componentId] : [];
+      });
+    }
+    if (current.view === 'catalog' && current.category) {
+      return catalogBlocks
+        .filter((b) => b.category === current.category)
+        .sort((a, b) => a.displayName.localeCompare(b.displayName))
+        .map((b) => b.componentId);
+    }
+    return [];
+  };
+  const lightbox = usePreviewLightbox({ ready: !loading, known, getFallbackIds });
+  const openLightbox = (componentId: string, orderedIds: string[]) =>
+    lightbox.open(componentId, orderedIds, `Open ${entriesById.get(componentId)?.displayName ?? ''}`);
   const showCollectionsNav = view === 'collections' || view === 'collection';
 
   const isSectionOpen = (key: string) => sectionOpen[key] ?? filtering;
@@ -271,12 +333,13 @@ export function App() {
     setSectionOpen({
       ...Object.fromEntries(groupedBuckets.map((bucket) => [bucketKey(bucket), false])),
       ...Object.fromEntries(grouped.map(({ key }) => [key, false])),
+      [AI_AVATARS_KEY]: false,
     });
   };
 
   const toggleFavorite = useCallback(async () => {
-    if (!active || !favorites || !writable) return;
-    await collectionOp({
+    if (!active || !favorites || !writable) return false;
+    return collectionOp({
       op: favorites.slugs.includes(active.slug) ? 'remove' : 'add',
       id: 'favorites',
       slug: active.slug,
@@ -301,12 +364,41 @@ export function App() {
   );
 
   const removeCollectionSlug = useCallback(
-    (itemSlug: string) => {
-      if (!activeCollection || !writable) return;
-      void collectionOp({ op: 'remove', id: activeCollection.id, slug: itemSlug });
+    async (block: CatalogEntry) => {
+      if (!activeCollection || !writable || editingMembership) return;
+      const index = activeCollection.slugs.indexOf(block.slug);
+      if (index < 0) return;
+      setEditingMembership(true);
+      const saved = await collectionOp({ op: 'remove', id: activeCollection.id, slug: block.slug });
+      if (saved) {
+        setRemovedCard({
+          collectionId: activeCollection.id,
+          collectionTitle: activeCollection.title,
+          slug: block.slug,
+          name: block.displayName,
+          index,
+        });
+      }
+      setEditingMembership(false);
     },
-    [activeCollection, collectionOp, writable],
+    [activeCollection, collectionOp, editingMembership, writable],
   );
+
+  const undoCollectionRemoval = async () => {
+    if (!removedCard || editingMembership) return;
+    const { collectionId: id, slug, index } = removedCard;
+    setEditingMembership(true);
+    const added = await collectionOp({ op: 'add', id, slug });
+    const reordered = added && await collectionOp({ op: 'reorder', id, slug, index });
+    setRemovedCard(reordered ? null : { ...removedCard, restoreError: added ? 'reorder' : 'add' });
+    setEditingMembership(false);
+  };
+
+  useEffect(() => {
+    if (removedCard && !editingMembership && document.activeElement === document.body) {
+      undoRemovalRef.current?.focus({ preventScroll: true });
+    }
+  }, [editingMembership, removedCard]);
 
   const startCreateCollection = useCallback(() => {
     setCreatingCollection(true);
@@ -347,6 +439,44 @@ export function App() {
     if (saved) openCatalog();
   }, [activeCollection, collectionOp, writable]);
 
+  const paletteItems: PaletteItem[] = [
+    { id: 'open-collections', group: 'Actions', label: 'Open collections', run: openCollections },
+  ];
+  if (active) {
+    paletteItems.push(
+      {
+        id: 'copy-id', group: 'Actions', label: 'Copy block ID', detail: active.displayName,
+        run: async () => await copyHandoff(active.componentId) ? 'Copied block ID' : 'Copy failed',
+      },
+      {
+        id: 'copy-commands', group: 'Actions', label: 'Copy commands', detail: active.displayName,
+        run: async () => await copyHandoff(handoffText(active), active.componentId) ? 'Copied commands' : 'Copy failed',
+      },
+    );
+    if (!starDisabled && favorites) {
+      const label = starred ? 'Remove from Favorites' : 'Add to Favorites';
+      paletteItems.push({
+        id: 'toggle-favorite', group: 'Actions', label, detail: active.displayName,
+        run: async () => await toggleFavorite()
+          ? starred ? 'Removed from Favorites' : 'Added to Favorites'
+          : 'Could not update Favorites',
+      });
+    }
+  }
+  for (const collection of sidebarCollections) {
+    paletteItems.push({
+      id: `collection-${collection.id}`, group: 'Collections', label: collection.title,
+      keywords: collection.id, run: () => openCollection(collection.id),
+    });
+  }
+  for (const block of catalogBlocks) {
+    paletteItems.push({
+      id: `block-${block.componentId}`, group: 'Blocks', label: block.displayName,
+      detail: `${categoryLabel(block.category)} · ${brandLabel(block.namespace)} · ${block.slug}`,
+      keywords: `${blockSearchText(block)} ${block.componentId}`, run: () => openBlock(block.componentId),
+    });
+  }
+
   const workspaceHeader = (
     <header className="shrink-0 border-b bg-background px-4 py-3 sm:px-8">
       <div className="flex min-h-8 flex-wrap items-center gap-3">
@@ -385,13 +515,14 @@ export function App() {
           </button>
         </nav>
         <div className="ml-auto flex items-center gap-2">
+          <CommandPalette items={paletteItems} />
           <ThemeSwitcher />
           <button
             type="button"
             onClick={() => setMode(dark ? 'light' : 'dark')}
             aria-label={`Switch to ${dark ? 'light' : 'dark'} appearance`}
             title={`Switch to ${dark ? 'light' : 'dark'} appearance`}
-            className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
           </button>
@@ -483,25 +614,47 @@ export function App() {
                     expanded={isBucketOpen(bucket)}
                     onExpandedChange={(expanded) => setSectionExpanded(bucketKey(bucket), expanded)}
                   >
-                    {sections.map(({ key, category, label, blocks: categoryBlocks }) => (
-                      <SidebarFolder
-                        key={key}
-                        icon={categoryMark(category)}
-                        title={label}
-                        badge={categoryBlocks.length}
-                        expanded={isSectionOpen(key)}
-                        onExpandedChange={(expanded) => setSectionExpanded(key, expanded)}
-                      >
-                        {categoryBlocks.map((block) => (
-                          <SidebarLeaf
-                            key={block.componentId}
-                            title={block.displayName}
-                            active={active?.componentId === block.componentId}
-                            onSelect={() => openBlock(block.componentId)}
-                          />
-                        ))}
-                      </SidebarFolder>
-                    ))}
+                    {sections.map(({ key, category, label, blocks: categoryBlocks }) => {
+                      const isEagleEye = category === EAGLE_EYE_AVATAR_CATEGORY;
+                      const folder = (
+                        <SidebarFolder
+                          key={key}
+                          icon={categoryMark(category)}
+                          title={label}
+                          badge={categoryBlocks.length}
+                          expanded={isSectionOpen(key)}
+                          onExpandedChange={(expanded) => setSectionExpanded(key, expanded)}
+                        >
+                          {isEagleEye ? (
+                            <SidebarLeaf
+                              title="View all"
+                              active={route.category === category}
+                              onSelect={() => openCategory(category)}
+                            />
+                          ) : null}
+                          {categoryBlocks.map((block) => (
+                            <SidebarLeaf
+                              key={block.componentId}
+                              title={block.displayName}
+                              active={active?.componentId === block.componentId}
+                              onSelect={() => openBlock(block.componentId)}
+                            />
+                          ))}
+                        </SidebarFolder>
+                      );
+                      return isEagleEye ? (
+                        <SidebarFolder
+                          key={AI_AVATARS_KEY}
+                          icon={categoryMark('ai-avatars')}
+                          title="Avatars"
+                          badge={categoryBlocks.length}
+                          expanded={isSectionOpen(AI_AVATARS_KEY)}
+                          onExpandedChange={(expanded) => setSectionExpanded(AI_AVATARS_KEY, expanded)}
+                        >
+                          <div className="relative ms-5">{folder}</div>
+                        </SidebarFolder>
+                      ) : folder;
+                    })}
                   </SidebarGroup>
                 );
               })}
@@ -554,7 +707,7 @@ export function App() {
                 shelves={homeShelves}
                 categoryId={route.category}
                 bucketId={route.bucket}
-                onOpen={openBlock}
+                onOpen={openLightbox}
                 onOpenCategory={openCategory}
                 onBack={openCatalog}
                 onOpenBucket={openBucket}
@@ -583,8 +736,8 @@ export function App() {
         ) : active ? (
           <>
             {workspaceHeader}
-            <header className="shrink-0 border-b bg-background px-8 py-6 sm:px-10">
-              <div className="flex items-start justify-between gap-4">
+            <header className="shrink-0 border-b bg-background px-4 py-6 sm:px-10">
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
                 <div className="flex min-w-0 items-start gap-3">
                   <div className="min-w-0">
                     <h2 className="truncate text-xl leading-none font-semibold tracking-[-0.02em]">
@@ -594,9 +747,6 @@ export function App() {
                       {categoryLabel(active.category)}
                       {active.bucket ? ` · ${active.bucket}` : ''}
                     </p>
-                    <div className="mt-3">
-                      <BlockHandoff block={active} />
-                    </div>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -606,7 +756,7 @@ export function App() {
                     disabled={starDisabled}
                     aria-pressed={starred}
                     aria-label={starred ? 'Remove from favorites' : 'Add to favorites'}
-                    className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
                   >
                     <Star className={`size-3.5 ${starred ? 'fill-current' : ''}`} />
                   </button>
@@ -623,7 +773,7 @@ export function App() {
                     <option value="" disabled>
                       Manage collections…
                     </option>
-                    {state.collections.map((collection) => {
+                    {collections.map((collection) => {
                       const member = collection.slugs.includes(active.slug);
                       return (
                         <option
@@ -641,24 +791,30 @@ export function App() {
                     className="inline-flex size-8 min-w-fit min-h-8 items-center justify-center rounded-md border px-2 font-mono text-[0.6875rem] text-muted-foreground"
                     style={{ boxSizing: 'border-box' }}
                   >
-                    {active.namespace}
+                    {brandLabel(active.namespace)}
                   </span>
                 </div>
+              </div>
+              <div className="mt-3">
+                <BlockHandoff key={active.componentId} block={active} />
               </div>
               <TagEditor
                 tags={active.tags}
                 disabled={!writable}
-                onFilterTag={(tag) => setQuery(tag)}
+                onFilterTag={(tag) => setQuery(brandLabel(tag))}
                 onChange={(tags) => {
                   void saveTags(active.componentId, tags);
                 }}
               />
             </header>
             <div className="preview-canvas min-h-0 flex-1 overflow-auto">
-              <div className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10">
-                <div className="preview-frame">
-                  <GenericBlock entry={active} />
-                </div>
+              <div
+                className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10"
+                data-jarvis-preview={active.category === 'jarvis' && active.slug !== 'jarvis-chat-shell' ? '' : undefined}
+              >
+                <PreviewFrame blockKey={active.componentId}>
+                  <GenericBlock key={active.componentId} entry={active} />
+                </PreviewFrame>
               </div>
             </div>
           </>
@@ -671,7 +827,8 @@ export function App() {
                   collection={activeCollection}
                   blocks={collectionBlocks}
                   writable={writable}
-                  onOpen={openBlock}
+                  editingMembership={editingMembership}
+                  onOpen={openLightbox}
                   onMove={moveCollectionSlug}
                   onRemoveSlug={removeCollectionSlug}
                   onDelete={deleteNamedCollection}
@@ -694,6 +851,44 @@ export function App() {
           </>
         ) : null}
       </main>
+      {removedCard ? (
+        <div className="fixed inset-x-4 bottom-4 z-40 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md sm:left-auto sm:max-w-md">
+          <span role="status" className="min-w-0 break-words">
+            {removedCard.restoreError === 'reorder'
+              ? `Restored ${removedCard.name}. Its position could not be restored.`
+              : removedCard.restoreError === 'add'
+                ? `Could not restore ${removedCard.name}.`
+                : `Removed ${removedCard.name} from ${removedCard.collectionTitle}.`}
+          </span>
+          <button
+            ref={undoRemovalRef}
+            type="button"
+            disabled={editingMembership}
+            onClick={() => void undoCollectionRemoval()}
+            className="rounded-md border px-2.5 py-1 font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+          >
+            {removedCard.restoreError ? 'Retry' : 'Undo'}
+          </button>
+          <button
+            type="button"
+            disabled={editingMembership}
+            onClick={() => setRemovedCard(null)}
+            className="rounded-md px-2.5 py-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+      {lightbox.openId && entriesById.get(lightbox.openId) ? (
+        <PreviewLightbox
+          entriesById={entriesById}
+          openId={lightbox.openId}
+          order={lightbox.order}
+          onStep={lightbox.step}
+          onClose={lightbox.close}
+          opener={lightbox.opener}
+        />
+      ) : null}
     </div>
   );
 }

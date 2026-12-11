@@ -164,7 +164,7 @@ html.dark:not([data-theme]),
   position: absolute;
   top: 7px;
   bottom: 7px;
-  left: 17px;
+  inset-inline-start: 17px;
   width: 1.5px;
   border-radius: 1px;
   background: var(--brand);
@@ -193,6 +193,11 @@ html.dark:not([data-theme]),
 
 .preview-frame > * {
   max-width: 100%;
+}
+
+/* Full-page demo containers should use the catalog theme, not a fixed canvas color. */
+.preview-frame > .container {
+  background-color: var(--background);
 }
 
 .preview-frame-bleed {
@@ -334,6 +339,11 @@ html.dark:not([data-theme]),
   font-size: 0.9375rem;
   font-weight: 500;
   color: var(--foreground);
+}
+
+nav[aria-label='Block catalog'] > div + div {
+  border-top: 1px solid var(--color-border);
+  padding-top: 1rem;
 }
 
 /* Bucket chips: sit under the mast and show one bucket at a time. */
@@ -639,6 +649,162 @@ html.dark:not([data-theme]),
 
 .kit-mast-total {
   color: var(--brand);
+}
+
+.collection-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  padding: 0;
+}
+
+.favorites-layout {
+  container: favorites / inline-size;
+}
+
+.favorites-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container favorites (min-width: 32.75rem) {
+  .favorites-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container favorites (min-width: 49.5rem) {
+  .favorites-grid-small,
+  .favorites-grid-medium {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container favorites (min-width: 66.25rem) {
+  .favorites-grid-small {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.collection-grid .hairline-cell {
+  min-width: 0;
+  margin: 0;
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--background), var(--muted) 30%);
+}
+
+.collection-grid .hairline-cross,
+.collection-grid .hairline-tile::before {
+  display: none;
+}
+
+.collection-grid .hairline-tile {
+  min-height: 7.5rem;
+  padding: 0.875rem 1rem;
+  border-radius: inherit;
+}
+
+.collection-grid .hairline-cell:has(.hairline-tools) .hairline-tile {
+  padding-bottom: 2.75rem;
+}
+
+.collection-grid .hairline-title {
+  order: -1;
+  margin-top: 0;
+  font-size: 1rem;
+  text-wrap: wrap;
+}
+
+.collection-grid .hairline-meta {
+  margin-top: 0.25rem;
+  letter-spacing: normal;
+  color: var(--muted-foreground);
+}
+
+.collection-grid .hairline-tile:hover .hairline-meta {
+  translate: none;
+}
+
+.collection-grid .hairline-description {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.625rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.collection-tag {
+  max-width: 100%;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.collection-tag-count {
+  padding-inline: 0.25rem;
+}
+
+.collection-grid .hairline-cell:hover,
+.collection-grid .hairline-cell:focus-within {
+  border-color: color-mix(in oklab, var(--border), var(--foreground) 25%);
+}
+
+.collection-grid .hover-preview {
+  border-radius: inherit;
+}
+
+.collection-grid .hairline-tools:has(.collection-card-menu-trigger) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .collection-grid .hairline-cell:not(:hover):not(:focus-within) .hairline-tools:has(.collection-card-menu-trigger) > :not(.collection-card-menu-trigger) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.favorites-grid-large .hairline-cell {
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+.favorites-grid-large .hairline-preview-stage {
+  position: relative;
+  grid-area: 1 / 1;
+  min-width: 0;
+  border-radius: inherit;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  display: grid;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  place-items: center;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+
+.favorites-grid-large .hover-preview-name {
+  display: none;
+}
+
+.favorites-grid-large .hairline-tile {
+  position: static;
+  grid-area: 2 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.favorites-grid-large .hairline-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
 }
 
 .kit-empty {

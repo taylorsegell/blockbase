@@ -30,5 +30,8 @@ coverage/
 .pouch/
 .impeccable/
 .cursor/
-.claude/settings.local.json
+/.claude/
+/process/
+/CLAUDE.local.md
+/AGENTS.local.md
 _inbox/

@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, posix, resolve, sep } from 'node:path';
 import * as core from '@blockbase/core';
 import type { Plugin, ViteDevServer } from 'vite';
+import { searchWeb } from './web-search.js';
 
 export type CatalogEntry = {
   componentId: string;
@@ -363,6 +364,20 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
         sendJson(res, 200, await state());
       } else if (method === 'GET' && path === '/api/search') {
         sendJson(res, 200, await core.searchComponents(catalogRoot, url.searchParams.get('q') ?? ''));
+      } else if (method === 'POST' && path === '/api/web-search') {
+        const body = await readBody(req);
+        const query = str(body.query, 'query').trim();
+        if (!query || query.length > 300) {
+          throw new HttpError(400, 'INVALID_ARGUMENT', 'Enter a search query of 1 to 300 characters.');
+        }
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
+        try {
+          const result = await searchWeb(query, controller.signal);
+          if (!res.destroyed) sendJson(res, 200, result);
+        } catch {
+          if (!res.destroyed) throw new HttpError(502, 'SEARCH_UNAVAILABLE', 'Web search is unavailable. Try again.');
+        }
       } else if (method === 'GET' && path.startsWith('/api/components/')) {
         const id = decodeURIComponent(path.slice('/api/components/'.length));
         sendJson(res, 200, await core.inspectComponent(catalogRoot, id));

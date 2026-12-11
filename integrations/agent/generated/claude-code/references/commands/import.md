@@ -20,6 +20,16 @@ pbpaste | blockbase import - --from 21st --name "Skyline Card" --json
 
 The result adds `paste` (format, files with roles, entry point, author hint, suspicions, normalizations, raw paste path, warnings) and `demo` (`installed`, `path`, `rewrites`, `warnings`). Report every warning to the user: `shadcn-missing:<spec>`, `alias-unresolved:<spec>`, `remote-url:...`, `paste-suspect:<file>:<reason>`, and the `demo-*` warnings.
 
+## Capture workflow
+
+Recognize 21st.dev pastes by the user's description, filename markers, component markers, an install list, `@/components/ui/` imports, or a "Built using" comment. Use `--from 21st` without asking the user to select a mode. For bare code, use the user's name or an unambiguous exported component name; otherwise ask for a component name. Never ask for a source URL or license. Continue the capture when either is absent. Record a source URL or license only when the user supplies it. The importer defaults the license to `unknown`.
+
+Read `paste.normalizations` and `paste.suspicions`; explain each suspicion with its file and line. Never repair or guess the code. Suggest a clean re-copy only for signs of truncation such as `truncated-tail`, `unterminated-fence`, `unbalanced-brackets`, or `placeholder-ellipsis`. For `format:no-component`, if the user confirms the paste contains code, split it into exact source files in a scratch folder and import with `--entry-point` and `--demo`; list the files made. For `damaged:empty`, `format:too-large`, or `format:no-code-found`, ask for the paste again.
+
+Report the component id, files and roles, entry point, supplied attribution, all `demo.rewrites`, and every warning.
+
+During capture, follow the capture skill to assign and verify an existing registered family. Use the same catalog for import, assignment, and verification. Catalog validation alone does not prove rendering.
+
 ## Directory with a demo
 
 ```sh

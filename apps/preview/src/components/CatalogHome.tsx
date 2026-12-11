@@ -5,6 +5,7 @@ import { FilterBar, type Filter, type FilterFieldDef } from './chrome/FilterBar'
 import type { CatalogEntry as BlockEntry } from '../library/types';
 import { categoryLabel } from './category-mark';
 import { bucketHeading, compareBuckets } from '../lib/buckets';
+import { brandLabel, tagLabels, tagPreview } from '../lib/brand-label';
 
 type Shelf = {
   bucket: string;
@@ -19,7 +20,7 @@ type CatalogHomeProps = {
   categoryId: string;
   /** Bucket to focus on landing (`#bucket/<id>`); unknown ids show every bucket. */
   bucketId?: string;
-  onOpen: (componentId: string) => void;
+  onOpen: (componentId: string, orderedIds: string[]) => void;
   onOpenCategory: (id: string) => void;
   onBack: () => void;
   onOpenBucket: (id: string) => void;
@@ -39,7 +40,7 @@ function blockMatches(block: BlockEntry, filters: Filter[]) {
       if (!tokenMatch(filter.operator, filter.values, block.componentId)) return false;
     }
     if (filter.field === 'tag') {
-      const any = filter.values.some((value) => block.tags.includes(value));
+      const any = block.tags.some((tag) => filter.values.includes(brandLabel(tag)));
       if (filter.operator === 'is_not' || filter.operator === 'is_none') {
         if (any) return false;
       } else if (!any) {
@@ -82,9 +83,10 @@ function shelfTile(shelf: Shelf, onOpen: () => void): HairlineTile {
 function blockTile(block: BlockEntry, onOpen: () => void): HairlineTile {
   return {
     key: block.componentId,
-    meta: bucketLabel(block.bucket) || block.namespace,
+    previewId: block.componentId,
+    meta: bucketLabel(block.bucket) || brandLabel(block.namespace),
     title: block.displayName,
-    description: block.tags.length ? namePreview(block.tags) : categoryLabel(block.category),
+    description: block.tags.length ? tagPreview(block.tags) : categoryLabel(block.category),
     label: `Open ${block.displayName}`,
     onOpen,
   };
@@ -140,7 +142,7 @@ export function CatalogHome({
       ),
     ].sort((a, b) => a[1].localeCompare(b[1]));
 
-    const tags = [...new Set(active.blocks.flatMap((block) => block.tags))].sort();
+    const tags = tagLabels(active.blocks.flatMap((block) => block.tags)).sort();
     return [
       {
         id: 'component',
@@ -249,7 +251,7 @@ export function CatalogHome({
         ) : (
           <HairlineGrid
             className="catalog-grid"
-            tiles={visibleBlocks.map((block) => blockTile(block, () => onOpen(block.componentId)))}
+            tiles={visibleBlocks.map((block) => blockTile(block, () => onOpen(block.componentId, visibleBlocks.map((item) => item.componentId))))}
           />
         )
       ) : bucketGroups.length === 0 ? (

@@ -24,6 +24,7 @@
     "test": "pnpm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@assistant-ui/react": "0.15.36",
     "@base-ui/react": "^1.8.0",
     "@blockbase/contracts": "workspace:*",
     "@blockbase/core": "workspace:*",

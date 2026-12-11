@@ -6,4 +6,4 @@ Set a component `category` to a family slug from `taxonomy.json`. `--create` add
 blockbase family set <component-id-or-slug> --family cards --create --name Cards --json
 ```
 
-Confirm with the user before running this command. Pass `--create` only when the user wants a new family.
+Confirm standalone organization changes with the user. During capture, the capture skill governs assignment to an existing family. Pass `--create` only when the user wants a new family.

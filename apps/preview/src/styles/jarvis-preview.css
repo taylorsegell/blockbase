@@ -1,0 +1,67 @@
+/* Legacy Jarvis parts use fixed Tailwind neutrals. Scope their catalog colors
+   here, while the full chat shell supplies its own theme styles. */
+[data-jarvis-preview] .jarvis-composer {
+  position: relative;
+  inset: auto;
+}
+
+[data-jarvis-preview] .jarvis-control:focus-visible,
+[data-jarvis-preview] .jarvis-control:focus-within,
+[data-jarvis-preview] .jarvis-send:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.dark [data-jarvis-preview] {
+  color-scheme: dark;
+}
+
+.dark [data-jarvis-preview] .bg-white {
+  background-color: var(--card);
+}
+
+.dark [data-jarvis-preview] .bg-stone-50 {
+  background-color: var(--background);
+}
+
+.dark [data-jarvis-preview] :is(.bg-zinc-100, .bg-stone-100, pre.bg-stone-900) {
+  background-color: var(--muted);
+}
+
+.dark [data-jarvis-preview] :is(.text-stone-700, .text-stone-800, .text-stone-900, .text-stone-100) {
+  color: var(--foreground);
+}
+
+[data-jarvis-preview] :is(.text-stone-400, .text-stone-500, .text-stone-600),
+[data-jarvis-preview] textarea::placeholder {
+  color: var(--muted-foreground);
+}
+
+.dark [data-jarvis-preview] :is(.bg-stone-400, .bg-zinc-400) {
+  background-color: var(--muted-foreground);
+}
+
+.dark [data-jarvis-preview] .text-emerald-700 {
+  color: var(--color-emerald-400);
+}
+
+.dark [data-jarvis-preview] .border-stone-200 {
+  border-color: var(--border);
+}
+
+.dark [data-jarvis-preview] .jarvis-composer-panel {
+  --tw-ring-color: var(--border);
+}
+
+.dark [data-jarvis-preview] button.bg-stone-900 {
+  background-color: var(--foreground);
+  color: var(--background);
+}
+
+.dark [data-jarvis-preview] button.bg-stone-900:hover {
+  background-color: color-mix(in oklab, var(--foreground) 85%, var(--background));
+}
+
+.dark [data-jarvis-preview] button.hover\:bg-stone-200:hover {
+  background-color: var(--muted);
+}

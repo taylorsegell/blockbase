@@ -1,5 +1,8 @@
+import { aiChatSectionLabel } from '@blockbase/contracts';
+import { EAGLE_EYE_AVATAR_CATEGORY } from '../lib/buckets';
 import {
   BarChart3,
+  CircleUserRound,
   CreditCard,
   FolderTree,
   Globe2,
@@ -17,6 +20,8 @@ import {
 } from 'lucide-react';
 
 const CATEGORY_MARK: Record<string, LucideIcon> = {
+  [EAGLE_EYE_AVATAR_CATEGORY]: FolderTree,
+  'ai-avatars': CircleUserRound,
   'ai-chats': MessageSquare,
   'ai-parts': MessageSquare,
   'ai-screens': LayoutDashboard,
@@ -42,6 +47,7 @@ const CATEGORY_MARK: Record<string, LucideIcon> = {
   galleries: LayoutTemplate,
   heroes: LayoutTemplate,
   icons: Sparkles,
+  jarvis: FolderTree,
   lists: Layers,
   maps: Globe2,
   menus: Navigation,
@@ -58,12 +64,15 @@ const CATEGORY_MARK: Record<string, LucideIcon> = {
 };
 
 const CATEGORY_LABEL: Record<string, string> = {
+  [EAGLE_EYE_AVATAR_CATEGORY]: 'EagleEye',
   'ai-signals': 'Signals',
   'ai-parts': 'Chat Parts',
   'ai-screens': 'Chat Screens',
 };
 
 export function categoryLabel(name: string) {
+  const aiLabel = aiChatSectionLabel(name);
+  if (aiLabel) return aiLabel;
   if (CATEGORY_LABEL[name]) return CATEGORY_LABEL[name];
   return name
     .split('-')

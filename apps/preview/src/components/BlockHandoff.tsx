@@ -42,6 +42,11 @@ function writeClipboard(text: string): Promise<boolean> {
   return Promise.resolve(copyWithTextarea(text));
 }
 
+export function copyHandoff(text: string, hostComponentId?: string): Promise<boolean> {
+  if (hostComponentId && sendHandoffToHost(hostComponentId)) return Promise.resolve(true);
+  return writeClipboard(text);
+}
+
 function CopyButton({
   label,
   copiedLabel,
@@ -69,28 +74,33 @@ function CopyButton({
   }, [status]);
 
   const shownLabel = failed ? 'Copy failed' : copied ? copiedLabel : label;
+  const ButtonIcon = failed ? X : copied ? Check : icon === 'id' ? Copy : ClipboardCopy;
 
   return (
-    <button
-      type="button"
-      onClick={() => {
-        if (hostComponentId && sendHandoffToHost(hostComponentId)) {
-          setStatus('copied');
-          return;
-        }
-        void writeClipboard(text).then((ok) => setStatus(ok ? 'copied' : 'failed'));
-      }}
-      aria-label={shownLabel}
-      title={shownLabel}
-      className={
-        compact
-          ? 'inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground'
-          : 'inline-flex h-8 items-center gap-1.5 rounded-md border px-2 font-mono text-[0.6875rem] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground'
-      }
-    >
-      {failed ? <X className="size-3.5" /> : copied ? <Check className="size-3.5" /> : icon === 'id' ? <Copy className="size-3.5" /> : <ClipboardCopy className="size-3.5" />}
-      {compact ? null : <span>{shownLabel}</span>}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          void copyHandoff(text, hostComponentId).then((ok) => setStatus(ok ? 'copied' : 'failed'));
+        }}
+        aria-label={label}
+        title={shownLabel}
+        className={[
+          'inline-flex shrink-0 items-center justify-center rounded-md border transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+          compact ? 'size-7 text-muted-foreground hover:bg-accent' : 'h-8 gap-1.5 whitespace-nowrap px-2.5 text-xs font-medium hover:bg-foreground/10',
+          !compact && (icon === 'id' ? 'text-muted-foreground' : 'bg-foreground/5 text-foreground'),
+        ].filter(Boolean).join(' ')}
+      >
+        <ButtonIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        {compact ? null : (
+          <span aria-hidden="true" className="grid text-left">
+            <span className="invisible col-start-1 row-start-1">{label}</span>
+            <span className="col-start-1 row-start-1">{failed ? 'Failed' : copied ? 'Copied' : label}</span>
+          </span>
+        )}
+      </button>
+      <span role="status" className="sr-only">{status === 'idle' ? '' : shownLabel}</span>
+    </>
   );
 }
 
@@ -99,29 +109,29 @@ export function BlockHandoff({ block, compact = false }: BlockHandoffProps) {
   const prompt = handoffText(block);
 
   return (
-    <div
-      className={`flex items-center gap-1.5 ${compact ? 'block-handoff-compact' : 'min-w-0'}`}
-    >
+    <div className={compact ? 'block-handoff-compact flex items-center gap-1.5' : 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2'}>
       {compact ? null : (
-        <span className="hidden max-w-[14rem] truncate font-mono text-[0.6875rem] text-muted-foreground sm:inline">
+        <code title={id} className="min-w-0 max-w-full truncate font-mono text-xs text-muted-foreground">
           {id}
-        </span>
+        </code>
       )}
-      <CopyButton
-        compact={compact}
-        icon="id"
-        label="Copy ID"
-        copiedLabel="Copied ID"
-        text={id}
-      />
-      <CopyButton
-        compact={compact}
-        icon="prompt"
-        label="Copy commands"
-        copiedLabel="Copied commands"
-        text={prompt}
-        hostComponentId={id}
-      />
+      <div className={compact ? 'flex items-center gap-1.5' : 'flex flex-wrap items-center gap-2'}>
+        <CopyButton
+          compact={compact}
+          icon="id"
+          label="Copy ID"
+          copiedLabel="Copied ID"
+          text={id}
+        />
+        <CopyButton
+          compact={compact}
+          icon="prompt"
+          label="Copy commands"
+          copiedLabel="Copied commands"
+          text={prompt}
+          hostComponentId={id}
+        />
+      </div>
     </div>
   );
 }

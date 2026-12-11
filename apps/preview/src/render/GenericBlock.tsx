@@ -1,8 +1,9 @@
 import { Component, useEffect, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
 import { demos, loaders } from 'virtual:blockbase-catalog';
 import type { CatalogEntry } from '../library/types';
+import { JarvisButtonPreview, JarvisComposerPreview } from './JarvisPreviews';
 
-type Loaded = { Block: ComponentType<any> } | { error: Error };
+type Loaded = { Block: ComponentType<any>; isDemo: boolean } | { error: Error };
 
 /** Plain function components, plus the objects `forwardRef`, `memo` and `lazy` return. */
 function isComponent(value: unknown): value is ComponentType<any> {
@@ -71,7 +72,7 @@ export function GenericBlock({ entry }: { entry: CatalogEntry }) {
         const exports = mod as Record<string, unknown>;
         // A demo's default export already supplies the props, so it is rendered as-is.
         const Block = demo ? (isComponent(exports.default) ? exports.default : undefined) : pickExport(exports, entry.displayName);
-        setLoaded(Block ? { Block } : { error: new Error(demo ? 'demo.tsx has no default export.' : 'The entry module exports no component.') });
+        setLoaded(Block ? { Block, isDemo: Boolean(demo) } : { error: new Error(demo ? 'demo.tsx has no default export.' : 'The entry module exports no component.') });
       },
       (error) => {
         if (!cancelled) setLoaded({ error: error instanceof Error ? error : new Error(String(error)) });
@@ -84,10 +85,13 @@ export function GenericBlock({ entry }: { entry: CatalogEntry }) {
 
   if (!loaded) return <p className="text-sm text-muted-foreground">Loading block…</p>;
   if ('error' in loaded) return <Failure error={loaded.error} entry={entry} />;
-  const { Block } = loaded;
+  const { Block, isDemo } = loaded;
+  const Preview = entry.slug === 'jarvis-button' ? JarvisButtonPreview : JarvisComposerPreview;
+  const useJarvisPreview = !isDemo && entry.category === 'jarvis'
+    && (entry.slug === 'jarvis-button' || entry.slug === 'jarvis-composer');
   return (
     <Boundary entry={entry}>
-      <Block />
+      {useJarvisPreview ? <Preview Block={Block} /> : <Block />}
     </Boundary>
   );
 }

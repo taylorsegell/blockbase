@@ -1,6 +1,7 @@
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import '../styles/sidebar-nav.css';
 
 // Parts adapted from cmp_sidebars_workspace-01: identity row, grouped rows with
 // icons and count badges, children that open on a grid-rows transition beside a
@@ -9,7 +10,7 @@ import { cn } from '@/lib/utils';
 type Icon = ComponentType<{ className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }>;
 
 const rowBase =
-  'group flex w-full items-center justify-between gap-2 rounded-[6px] px-2.5 py-[7px] text-left select-none transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 sidebar-nav-row';
+  'group flex w-full items-center justify-between gap-2 rounded-[6px] py-[7px] text-left select-none transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 sidebar-nav-row';
 
 export function SidebarIdentity({
   markSrc,
@@ -55,7 +56,7 @@ export function SidebarGroup({
   const open = !collapsible || expanded;
 
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="sidebar-nav-group flex flex-col gap-0.5">
       {heading !== undefined ? (
         collapsible ? (
           <button
@@ -102,7 +103,7 @@ function Reveal({ open, children, guide }: { open: boolean; children: ReactNode;
     >
       <div className={cn('relative flex min-h-0 flex-col gap-0.5 overflow-hidden', guide && 'mt-0.5')}>
         {guide ? (
-          <span aria-hidden="true" className="absolute top-0 bottom-0 left-[17.5px] border-l border-foreground/10" />
+          <span aria-hidden="true" className="absolute top-0 bottom-0 start-[17.5px] border-s border-foreground/10" />
         ) : null}
         {children}
       </div>
@@ -135,6 +136,7 @@ export function SidebarItem({
       onClick={onSelect}
       className={cn(
         rowBase,
+        'px-2.5',
         active
           ? 'bg-foreground/[0.07] font-medium text-foreground'
           : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground',
@@ -191,7 +193,7 @@ export function SidebarFolder({
         aria-expanded={expanded}
         onClick={() => onExpandedChange(!expanded)}
         onKeyDown={onKeyDown}
-        className={cn(rowBase, 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}
+        className={cn(rowBase, 'px-2.5 text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}
       >
         <span className="flex min-w-0 items-center gap-2.5">
           <ItemIcon
@@ -236,7 +238,7 @@ export function SidebarLeaf({
       onClick={onSelect}
       className={cn(
         rowBase,
-        'relative pl-[30px]',
+        'relative ps-[30px] pe-2.5',
         active
           ? 'sidebar-nav-leaf-active bg-foreground/[0.07] font-medium text-foreground'
           : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground',

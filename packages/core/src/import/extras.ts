@@ -55,7 +55,12 @@ export function applyExtras(manifest: ComponentManifest, derived: DerivedExtras 
   const known = new Set(manifest.dependencies.map((dependency) => dependency.name));
   const dependencies = [...manifest.dependencies];
   for (const dependency of derived.dependencies ?? []) {
-    if (known.has(dependency.name)) continue;
+    if (known.has(dependency.name)) {
+      const index = dependencies.findIndex((existing) => existing.name === dependency.name);
+      const existing = dependencies[index];
+      if (existing && existing.range === '*' && dependency.range !== '*') dependencies[index] = { ...existing, range: dependency.range };
+      continue;
+    }
     known.add(dependency.name);
     dependencies.push({ name: dependency.name, range: dependency.range, kind: 'runtime' });
   }

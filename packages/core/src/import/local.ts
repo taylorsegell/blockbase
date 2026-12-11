@@ -80,7 +80,7 @@ function chooseEntryPoint(paths: string[], explicit?: string): string {
     return entry;
   }
   const entry = sharedChooseEntryPoint(paths, { fallback: false });
-  if (!entry) throw new ImportError(IMPORT_ERROR_CODES.entryPointMissing, 'The source does not declare or contain an entry point.');
+  if (!entry || !/\.[cm]?[jt]sx?$/i.test(entry)) throw new ImportError(IMPORT_ERROR_CODES.entryPointMissing, 'The source does not contain a JavaScript or TypeScript entry point. For pasted code in a text file, use stdin with --entry-point or --from 21st.');
   return entry;
 }
 

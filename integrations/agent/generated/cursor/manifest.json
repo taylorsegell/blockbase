@@ -13,7 +13,7 @@
     "blockbase-audit"
   ],
   "generatedFrom": "integrations/agent",
-  "sourceHash": "6e29449f9f6a79fd4bc10a8adb1d9163c4276ff34eb8c5df74634461538953b2",
+  "sourceHash": "8f8db3365034b2dc27d2c2cde5396542adeaaaaafb88ad3e24e1c899ff69acf3",
   "sourceFiles": [
     "PLUGIN.md",
     "SKILL.md",

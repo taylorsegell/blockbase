@@ -61,6 +61,8 @@ function viteCacheDir(): string {
 const OPTIMIZE_INCLUDE = [
   'react',
   'react-dom',
+  '@assistant-ui/react',
+  '@assistant-ui/core/react',
   'framer-motion',
   'motion',
   'lucide-react',
@@ -85,6 +87,7 @@ const OPTIMIZE_INCLUDE = [
 ];
 
 function aliases(): Record<string, string> {
+  const assistantUiEntry = previewRequire.resolve('@assistant-ui/react');
   return {
     '@': resolve(previewRoot, 'src'),
     framer: resolve(previewRoot, 'src/shims/framer.ts'),
@@ -92,6 +95,9 @@ function aliases(): Record<string, string> {
     'react-dom': nm('react-dom'),
     'react/jsx-runtime': nm('react/jsx-runtime'),
     'react/jsx-dev-runtime': nm('react/jsx-dev-runtime'),
+    '@assistant-ui/react': assistantUiEntry,
+    // Share the same core/store instance as the React primitives.
+    '@assistant-ui/core/react': createRequire(assistantUiEntry).resolve('@assistant-ui/core/react'),
     'framer-motion': nm('framer-motion'),
     'motion/react': nm('motion/dist/es/react.mjs'),
     'lucide-react': nm('lucide-react'),
@@ -109,6 +115,7 @@ function aliases(): Record<string, string> {
     'lenis/react': nm('lenis/dist/lenis-react.mjs'),
     lenis: nm('lenis/dist/lenis.mjs'),
     'date-fns': nm('date-fns'),
+    'radix-ui/internal': fileURLToPath(import.meta.resolve('radix-ui/internal')),
     'radix-ui': nm('radix-ui'),
     'react-markdown': nm('react-markdown'),
   };

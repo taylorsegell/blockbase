@@ -16,6 +16,17 @@ import {
 
 const manifestPath = resolve(import.meta.dirname, '../../contracts/fixtures/v1/component-manifest.json');
 
+test('rejects a text attachment as an entry point and records ordinary import dependencies', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'blockbase-import-paste-'));
+  const content = 'import { useState } from "react";\nimport { gsap } from "gsap";\nimport { useGSAP } from "@gsap/react";\nexport default function GlassWorkspace() { return null; }\n';
+  const textFile = join(root, 'Pasted text.txt');
+  await writeFile(textFile, content);
+  await assert.rejects(() => readLocalSource(textFile), (error) => error instanceof ImportError && error.code === 'IMPORT_ENTRYPOINT_MISSING');
+  const imported = await importSource('-', { catalogRoot: join(root, 'catalog'), stdin: content, entryPoint: 'glass-workspace.tsx', displayName: 'Glass Workspace' });
+  assert.deepEqual(imported.manifest.dependencies.map((item) => item.name), ['gsap', '@gsap/react']);
+  assert.equal(imported.manifest.displayName, 'Glass Workspace');
+});
+
 async function fixtureManifest() {
   return JSON.parse(await readFile(manifestPath, 'utf8'));
 }

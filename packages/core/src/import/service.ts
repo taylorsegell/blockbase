@@ -6,6 +6,7 @@ import { RevisionStore } from '../store/revisions/store.js';
 import { IMPORT_ERROR_CODES, ImportError } from './errors.js';
 import { canonicalizeSourceEnvelope, readLocalSource, readStdinSource, revisionHash } from './local.js';
 import type { ImportedRevision, ImportOptions, LocalImportInput, SourceContent } from './types.js';
+import { packageName, staticImportSpecifiers } from './twentyfirst.js';
 
 export function importSummary(imported: ImportedRevision): string {
   return `import ${imported.manifest.namespace}/${imported.manifest.slug}@${imported.revisionId.slice('sha256:'.length, 'sha256:'.length + 8)}`;
@@ -62,7 +63,11 @@ export function defaultManifest(source: SourceContent, options: ImportOptions, r
       clientServer: 'either',
     },
     interface: { props: [], slots: [], events: [], accessibilityNotes: [] },
-    dependencies: [],
+    dependencies: [...new Set(source.envelope.files.flatMap((file) =>
+      /\.(?:[cm]?[jt]sx?)$/i.test(file.path)
+        ? staticImportSpecifiers(file.content).map(packageName).filter((name): name is string => Boolean(name))
+        : [],
+    ))].map((name) => ({ name, range: '*', kind: 'runtime' as const })),
     tokens: { schemaVersion: CONTRACT_VERSION, contractId: `tokens_${slug}_v1`, tokens: [] },
     quality: {
       parseStatus: 'passed',

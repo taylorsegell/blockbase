@@ -71,3 +71,4 @@ export {
   type RecoveryAction,
 } from './cli.js';
 export { handoffText, type HandoffTarget } from './handoff.js';
+export { aiChatSection, aiChatSectionLabel } from './ai-catalog.js';

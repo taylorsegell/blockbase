@@ -79,14 +79,27 @@ test('focused workflows load operation references and contain orchestration only
 
 test('capture skill and router teach 21st.dev paste import', async () => {
   const capture = await read('skills/blockbase-capture/SKILL.md');
+  const importReference = await read('references/commands/import.md');
   const router = await read('SKILL.md');
   const pastePhrases = ['--from 21st', '--demo', 'ask for a component name', 'Never repair or guess the code.', 'demo.rewrites'];
-  for (const phrase of pastePhrases) assert.ok(capture.includes(phrase), `capture skill names ${phrase}`);
+  for (const phrase of pastePhrases) assert.ok(importReference.includes(phrase), `import reference names ${phrase}`);
+  assert.match(capture, /inspect a screenshot of the rendered preview/);
+  assert.match(capture, /demo bundle HTML for inline/);
+  assert.match(capture, /Keep the original paste and revision intact/);
+  assert.match(capture, /repeat the visual and interaction checks/);
+  assert.match(capture, /blockbase family list --json/);
+  assert.match(capture, /best existing category, select it automatically/);
+  assert.match(capture, /four best existing options in ranked order/);
+  assert.match(capture, /blockbase family set <component-id> --family <slug> --json/);
+  assert.match(capture, /verify `data\.manifest\.category` exactly matches the selected slug/);
+  assert.match(capture, /After a repair that reimports the component, check again/);
   assert.doesNotMatch(capture, /JSON\.parse|writeFile|readFile|token mapping|className/);
   assert.match(router, /21st\.dev/);
   for (const provider of providers) {
     const generatedCapture = await read(`generated/${provider}/skills/blockbase-capture/SKILL.md`);
-    for (const phrase of pastePhrases) assert.ok(generatedCapture.includes(phrase), `${provider} capture skill names ${phrase}`);
+    assert.match(generatedCapture, /references\/commands\/import\.md/);
+    const generatedReference = await read(`generated/${provider}/references/commands/import.md`);
+    for (const phrase of pastePhrases) assert.ok(generatedReference.includes(phrase), `${provider} import reference names ${phrase}`);
     assert.match(await read(`generated/${provider}/skills/blockbase/SKILL.md`), /21st\.dev/);
   }
 });

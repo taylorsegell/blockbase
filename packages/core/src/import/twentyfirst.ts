@@ -322,7 +322,7 @@ function bareSegments(fences: Fence[], notes: Notes): Segment[] {
   return segments;
 }
 
-function packageName(specifier: string): string | undefined {
+export function packageName(specifier: string): string | undefined {
   if (SKIPPED_SPECIFIER_PREFIXES.some((prefix) => specifier.startsWith(prefix))) return undefined;
   const parts = specifier.split('/');
   const name = specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!;
@@ -330,7 +330,7 @@ function packageName(specifier: string): string | undefined {
 }
 
 /** Static import specifiers, read line by line so a multi-line import is followed to its `from`. */
-function staticImportSpecifiers(content: string): string[] {
+export function staticImportSpecifiers(content: string): string[] {
   const specifiers: string[] = [];
   let inImport = false;
   for (const raw of content.split('\n')) {
