@@ -19,6 +19,8 @@ updates:
     ignore:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
+      # @types/vscode must match engines.vscode in apps/vscode, or vsce refuses to package. Bump both by hand.
+      - dependency-name: '@types/vscode'
     groups:
       minor-and-patch:
         update-types: [minor, patch]
