@@ -128,6 +128,14 @@ async function prepareDestination(scenario, destinationRoot) {
 }
 
 async function discover(provider, home) {
+  const extension = provider === 'codex' ? 'toml' : 'md';
+  for (const role of ['capture', 'fit', 'audit']) {
+    const name = `blockbase-${role}-agent`;
+    assert.ok((await readFile(join(home, 'agents', `${name}.${extension}`), 'utf8')).includes(name));
+  }
+  for (const file of ['index.md', '21st-dev.md']) {
+    await readFile(join(home, 'references/sources', file), 'utf8');
+  }
   const discovered = [];
   for (const skill of focusedSkills) {
     const path = join(home, 'skills', skill, 'SKILL.md');
@@ -152,7 +160,7 @@ async function runProvider(provider, scenario) {
   try {
     await prepareCatalog(scenario, catalog);
     await prepareDestination(scenario, destination);
-    const install = invoke(cli, ['agent', 'install', '--provider', provider, '--scope', 'global', '--home', home, '--json'], repositoryRoot);
+    const install = invoke(cli, ['agent', 'install', '--provider', provider, '--scope', 'global', '--home', home, '--no-setup', '--json'], repositoryRoot);
     assert.equal(install.status, 0, `${provider} install failed: ${install.stderr}`);
     const discovered = await discover(provider, home);
     const executable = join(home, 'bin', 'blockbase');

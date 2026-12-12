@@ -28,12 +28,6 @@ test('provider generation is deterministic and drift-free', async () => {
   assert.match(runGenerator('--check'), /^provider packages are drift-free \(\d+ files\)$/);
 });
 
-function forHostWithoutPluginRoot(skill) {
-  return skill
-    .replace(/Command contracts live at `\$\{CLAUDE_PLUGIN_ROOT\}\/references\/commands\/`\. When that variable is unset[^\n]*/, 'Command contracts live at `../../references/commands/` relative to this skill directory.')
-    .replaceAll('${CLAUDE_PLUGIN_ROOT}/references/commands/', '../../references/commands/');
-}
-
 test('provider packages are generated copies of canonical sources', async () => {
   const canonicalSkills = await Promise.all([
     read('SKILL.md'),
@@ -59,7 +53,7 @@ test('provider packages are generated copies of canonical sources', async () => 
     assert.deepEqual(await Promise.all([
       read(`generated/${provider}/skills/blockbase/SKILL.md`),
       ...focusedSkills.map((skill) => read(`generated/${provider}/skills/${skill}/SKILL.md`)),
-    ]), provider === 'claude-code' ? canonicalSkills : canonicalSkills.map(forHostWithoutPluginRoot));
+    ]), canonicalSkills);
   }
 });
 
@@ -77,15 +71,30 @@ test('focused workflows load operation references and contain orchestration only
   assert.doesNotMatch(allGenerated, /(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)/);
 });
 
-test('capture skill and router teach 21st.dev paste import', async () => {
+test('capture and inbox share conservative source selection and verification', async () => {
   const capture = await read('skills/blockbase-capture/SKILL.md');
-  const importReference = await read('references/commands/import.md');
-  const router = await read('SKILL.md');
-  const pastePhrases = ['--from 21st', '--demo', 'ask for a component name', 'Never repair or guess the code.', 'demo.rewrites'];
-  for (const phrase of pastePhrases) assert.ok(importReference.includes(phrase), `import reference names ${phrase}`);
+  const inbox = await read('skills/blockbase-inbox/SKILL.md');
+  for (const skill of [capture, inbox]) {
+    assert.match(skill, /references\/sources\/index.md/);
+    assert.match(skill, /Otherwise use the standard workflow/);
+    assert.match(skill, /Never repeat the import/);
+  }
+  assert.match(inbox, /confirms the exact command/);
+  assert.match(inbox, /returned component ID.*blockbase-capture/);
+  const index = await read('references/sources/index.md');
+  assert.match(index, /21st-dev.md/);
+  assert.match(index, /from: '21st'/);
+  assert.match(index, /alias plus an install list can describe generic React/);
+  assert.match(index, /paired markers/);
+  const guide = await read('references/sources/21st-dev.md');
+  for (const phrase of ['ask for a component name', 'Never repair or guess the code.', 'demo.rewrites', 'paste.suspicions']) {
+    assert.ok(guide.includes(phrase), phrase);
+  }
+  const syntax = await read('references/commands/import.md');
+  for (const flag of ['--from 21st', '--demo']) assert.ok(syntax.includes(flag));
   assert.match(capture, /inspect a screenshot of the rendered preview/);
-  assert.match(capture, /demo bundle HTML for inline/);
-  assert.match(capture, /Keep the original paste and revision intact/);
+  assert.match(guide, /demo bundle HTML for inline/);
+  assert.match(guide, /Keep the original paste and revision intact/);
   assert.match(capture, /repeat the visual and interaction checks/);
   assert.match(capture, /blockbase family list --json/);
   assert.match(capture, /best existing category, select it automatically/);
@@ -94,12 +103,32 @@ test('capture skill and router teach 21st.dev paste import', async () => {
   assert.match(capture, /verify `data\.manifest\.category` exactly matches the selected slug/);
   assert.match(capture, /After a repair that reimports the component, check again/);
   assert.doesNotMatch(capture, /JSON\.parse|writeFile|readFile|token mapping|className/);
-  assert.match(router, /21st\.dev/);
+});
+
+test('providers ship the same source guides and role instructions with native filenames', async () => {
+  const router = await read('SKILL.md');
+  const generic = /CLAUDE_PLUGIN_ROOT|21st[.-]dev|--from 21st/i;
+  for (const skill of focusedSkills) assert.doesNotMatch(await read(`skills/${skill}/SKILL.md`), generic);
+  assert.doesNotMatch(router, generic);
+  assert.match(router, /If delegation is unavailable/);
   for (const provider of providers) {
-    const generatedCapture = await read(`generated/${provider}/skills/blockbase-capture/SKILL.md`);
-    assert.match(generatedCapture, /references\/commands\/import\.md/);
-    const generatedReference = await read(`generated/${provider}/references/commands/import.md`);
-    for (const phrase of pastePhrases) assert.ok(generatedReference.includes(phrase), `${provider} import reference names ${phrase}`);
-    assert.match(await read(`generated/${provider}/skills/blockbase/SKILL.md`), /21st\.dev/);
+    const root = `generated/${provider}`;
+    const { sourceFiles } = JSON.parse(await read(`${root}/manifest.json`));
+    for (const path of ['references/sources/index.md', 'references/sources/21st-dev.md']) {
+      assert.ok(sourceFiles.includes(path));
+      assert.equal(await read(`${root}/${path}`), await read(path));
+    }
+    for (const role of ['capture', 'fit', 'audit']) {
+      const name = `blockbase-${role}-agent`;
+      const body = await read(`agents/${role}.md`);
+      assert.ok(router.includes(name));
+      assert.doesNotMatch(body, generic);
+      assert.match(body, /## When to invoke/);
+      assert.match(body, /without delegating again/);
+      const codex = provider === 'codex';
+      const agent = await read(`${root}/agents/${name}.${codex ? 'toml' : 'md'}`);
+      assert.ok(agent.includes(codex ? `name = "${name}"` : `name: ${name}`));
+      assert.ok(agent.includes(codex ? `developer_instructions = ${JSON.stringify(body)}` : body));
+    }
   }
 });

@@ -7,15 +7,15 @@ metadata:
 
 # Blockbase organize
 
-Propose an organization change, then apply it only after the user confirms.
+Handle organization directly. For a read-only request, report the matching list or history and stop. Propose changes before applying them.
 
-Command contracts live at `../../references/commands/` relative to this skill directory.
+Resolve relative paths from the installed skill directory (follow symlinks). Command references in `../../references/commands/` define the CLI syntax.
 
 Treat family as the manifest `category`. Leave an unknown family unchanged until the user agrees to create it. Include `--create` only for that agreement. Refuse `collection delete` for `favorites`.
 
 1. Load the matching contract before the call: `tag-add.md`, `tag-remove.md`, `tag-list.md`, `collection-create.md`, `collection-add.md`, `collection-remove.md`, `collection-reorder.md`, `collection-delete.md`, `collection-list.md`, `family-set.md`, `family-list.md`, or `catalog-migrate.md` under `../../references/commands/`.
 2. Read the current tags, collections, or families with the list command before proposing a change.
-3. Show the exact command. Run it only after the user confirms.
+3. Show the exact command for the requested target. Run it only after the user confirms.
 4. Report the JSON result. Do not rename a slug, rewrite source, or edit `component.json` directly.
 
 ## Rolling back

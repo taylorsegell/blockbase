@@ -12,6 +12,6 @@ Provenance options work here as they do on `import`: `--source-type <type>`, `--
 blockbase inbox import <id> --source-url https://21st.dev/example --license MIT --tag hero --json
 ```
 
-A 21st.dev paste parked with `--from 21st` is imported the same way as `import - --from 21st`, and the result carries the same `paste` and `demo` summaries; report their warnings and suspicions to the user. A paste with no file names needs `--name` (`IMPORT_PASTE_NAME_REQUIRED`); the item stays parked until the import succeeds.
+The CLI uses the parked format automatically. Do not pass `--from` here. Optional overrides include `--name`, `--namespace`, `--slug` and `--entry-point`. On `IMPORT_PASTE_NAME_REQUIRED`, the item stays parked until a successful import with `--name`. See the [source index](../sources/index.md) for handling the recorded format.
 
-Confirm with the user before running this command.
+Confirm the exact command with the user before running it.

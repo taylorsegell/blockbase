@@ -15,7 +15,7 @@ const source = join(repositoryRoot, 'tests/fixtures/sources/normalization/static
 function invoke(executable, args) {
   const result = spawnSync(process.execPath, [executable, ...args, '--json'], {
     cwd: repositoryRoot,
-    env: { ...process.env },
+    env: { ...process.env, HOME: root, BLOCKBASE_HOME: catalog },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -27,7 +27,7 @@ const catalog = join(root, 'catalog');
 const home = join(root, 'agent-home');
 const executable = join(home, 'bin', 'blockbase');
 try {
-  const install = invoke(cli, ['agent', 'install', '--provider', 'codex', '--scope', 'global', '--home', home]);
+  const install = invoke(cli, ['agent', 'install', '--provider', 'codex', '--scope', 'global', '--home', home, '--no-setup']);
   const check = invoke(executable, ['agent', 'check', '--provider', 'codex', '--scope', 'global', '--home', home]);
   const capture = invoke(executable, ['import', source, '--catalog', catalog, '--namespace', 'capture-fixture', '--slug', 'static-card']);
   const normalization = normalizeSource(capture.data.envelope);

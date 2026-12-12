@@ -1,6 +1,6 @@
 # `blockbase inbox add`
 
-Park a paste or a local file or directory in the catalog inbox. The bytes are copied and not parsed.
+Park a paste or a local file or directory in the catalog inbox. Standard parking copies bytes without parsing them.
 
 ```sh
 blockbase inbox add --path ./Component.tsx --json
@@ -15,4 +15,4 @@ A 21st.dev paste can be parked with `--from 21st` and stdin (`-`):
 pbpaste | blockbase inbox add - --from 21st --json
 ```
 
-The paste is read once when it is added, so a paste with no code or no component is rejected right away (`IMPORT_PASTE_UNREADABLE`) and nothing is parked. The raw paste is kept untouched, and the item shows `from: '21st'`.
+The format option records `from: '21st'`. On `IMPORT_PASTE_UNREADABLE`, nothing is parked. See the [source index](../sources/index.md) for format selection.

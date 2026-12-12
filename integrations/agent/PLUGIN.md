@@ -2,6 +2,18 @@
 
 Agent skills for the local Blockbase catalog. Skills call the `blockbase` CLI. They do not parse components or write the catalog themselves.
 
+## Specialist agents
+
+When the host supports delegation and the specialist is available, Blockbase routes work to the matching agent. Otherwise the assistant runs the same skill directly.
+
+| Request | Specialist | Result |
+| --- | --- | --- |
+| Capture a component | `blockbase-capture-agent` | Category, preview link, and visual checks. Missing browser access leaves verification incomplete. |
+| Find or adapt a component | `blockbase-fit-agent` | Recommendations or proposed files. Applying changes requires approval of those files. |
+| Investigate catalog issues | `blockbase-audit-agent` | Read-only findings and suggested repairs. |
+
+Parking and organizing stay with the main assistant. After a confirmed inbox import, capture verifies the returned component ID without repeating the import.
+
 ## Install in Claude Code
 
 ```sh

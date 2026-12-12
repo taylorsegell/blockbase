@@ -104,18 +104,23 @@ function parseProvider(source, path) {
   return { provider, skillRoot, executable, skills };
 }
 
-async function canonicalInputs() {
+async function canonicalInputs(roles) {
   const paths = [
     'SKILL.md',
     'plugin.json',
     'PLUGIN.md',
     'agents/openai.yaml',
+    'agents/roles.json',
+    ...Object.keys(roles).map((role) => `agents/${role}.md`),
     'packages/cli/src/registry.ts',
     'packages/cli/src/index.ts',
     ...focusedSkills.map((skill) => `skills/${skill}/SKILL.md`),
   ];
-  const referenceNames = (await readdir(join(integrationRoot, 'references/commands'))).filter((name) => name.endsWith('.md')).sort();
-  paths.push(...referenceNames.map((name) => `references/commands/${name}`));
+  for (const directory of ['references/commands', 'references/sources']) {
+    for (const name of await readdir(join(integrationRoot, directory))) {
+      if (name.endsWith('.md')) paths.push(`${directory}/${name}`);
+    }
+  }
   paths.push(...providers.map((provider) => `providers/${provider}.yaml`));
   paths.push(...Object.keys(claudeRuntimeFiles).map((name) => `runtime/${name}`));
   const records = [];
@@ -135,19 +140,21 @@ async function readSources() {
     const path = join(integrationRoot, `providers/${provider}.yaml`);
     descriptors[provider] = parseProvider(await readFile(path, 'utf8'), path);
   }
-  const inputs = await canonicalInputs();
+  const roles = JSON.parse(await readFile(join(integrationRoot, 'agents/roles.json'), 'utf8'));
+  const inputs = await canonicalInputs(roles);
   const sourceHash = sha256(stableJson(inputs));
-  return { metadata, descriptors, inputs, sourceHash, parserSource };
+  return { metadata, descriptors, roles, inputs, sourceHash, parserSource };
 }
 
-const claudeRootSentence = 'Command contracts live at `${CLAUDE_PLUGIN_ROOT}/references/commands/`. When that variable is unset, use `../../references/commands/` from this skill directory.';
-const relativeRootSentence = 'Command contracts live at `../../references/commands/` relative to this skill directory.';
-
-// Canonical skills use the Claude Code plugin root variable. Hosts that never set it get the relative form.
-function renderSkill(source, provider) {
-  if (provider === 'claude-code') return source;
-  if (!source.includes(claudeRootSentence)) throw new Error('Skill is missing the command contracts sentence.');
-  return source.replace(claudeRootSentence, relativeRootSentence).replaceAll('${CLAUDE_PLUGIN_ROOT}/references/commands/', '../../references/commands/');
+function renderAgent(provider, role, { description, color }, body) {
+  const name = `blockbase-${role}-agent`;
+  if (provider === 'codex') {
+    const content = `name = "${name}"\ndescription = ${JSON.stringify(description)}\ndeveloper_instructions = ${JSON.stringify(body)}\n`;
+    return { filename: `${name}.toml`, content };
+  }
+  const options = provider === 'claude-code' ? `model: inherit\ncolor: ${color}\n` : '';
+  const content = `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n${options}---\n\n${body}`;
+  return { filename: `${name}.md`, content };
 }
 
 /**
@@ -165,7 +172,7 @@ async function pluginVersionChecked() {
 }
 
 async function expectedFiles() {
-  const { metadata, descriptors, inputs, sourceHash } = await readSources();
+  const { metadata, descriptors, roles, inputs, sourceHash } = await readSources();
   const files = new Map();
   files.set('command-metadata.json', stableJson(metadata));
   for (const descriptor of Object.values(descriptors)) {
@@ -191,12 +198,18 @@ async function expectedFiles() {
         files.set(`${output}/${name}`, (await readFile(join(integrationRoot, `runtime/${name}`), 'utf8')).replaceAll('__PLUGIN_VERSION__', pluginVersion));
       }
     }
-    files.set(`${output}/${descriptor.skillRoot}/blockbase/SKILL.md`, renderSkill(await readFile(join(integrationRoot, 'SKILL.md'), 'utf8'), descriptor.provider));
-    for (const skill of descriptor.skills.filter((name) => focusedSkills.includes(name))) {
-      files.set(`${output}/${descriptor.skillRoot}/${skill}/SKILL.md`, renderSkill(await readFile(join(integrationRoot, `skills/${skill}/SKILL.md`), 'utf8'), descriptor.provider));
+    for (const skill of descriptor.skills) {
+      const source = skill === 'blockbase' ? 'SKILL.md' : `skills/${skill}/SKILL.md`;
+      files.set(`${output}/${descriptor.skillRoot}/${skill}/SKILL.md`, await readFile(join(integrationRoot, source), 'utf8'));
     }
-    const referenceNames = (await readdir(join(integrationRoot, 'references/commands'))).filter((name) => name.endsWith('.md')).sort();
-    for (const name of referenceNames) files.set(`${output}/references/commands/${name}`, await readFile(join(integrationRoot, `references/commands/${name}`), 'utf8'));
+    for (const { path } of inputs.filter(({ path }) => path.startsWith('references/'))) {
+      files.set(`${output}/${path}`, await readFile(join(integrationRoot, path), 'utf8'));
+    }
+    for (const [role, config] of Object.entries(roles)) {
+      const body = await readFile(join(integrationRoot, `agents/${role}.md`), 'utf8');
+      const agent = renderAgent(descriptor.provider, role, config, body);
+      files.set(`${output}/agents/${agent.filename}`, agent.content);
+    }
   }
   return files;
 }

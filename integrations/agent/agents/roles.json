@@ -1,0 +1,14 @@
+{
+  "capture": {
+    "description": "Use this agent when capturing a React paste or folder into Blockbase or verifying an already imported inbox component by ID. Skip parking and project adaptation. See \"When to invoke\" in the agent body.",
+    "color": "green"
+  },
+  "fit": {
+    "description": "Use this agent when finding a Blockbase component for a project, staging an adaptation or applying approved files. Skip catalog imports. See \"When to invoke\" in the agent body.",
+    "color": "magenta"
+  },
+  "audit": {
+    "description": "Use this agent when investigating Blockbase preview defects, dependencies or catalog health. Only report findings and proposed repairs. See \"When to invoke\" in the agent body.",
+    "color": "cyan"
+  }
+}

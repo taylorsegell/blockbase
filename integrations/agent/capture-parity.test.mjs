@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { access, mkdtemp, readFile, mkdir, writeFile, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -11,15 +11,55 @@ const executable = resolve(repositoryRoot, 'packages/cli/dist/index.js');
 const fixture = resolve(repositoryRoot, 'tests/fixtures/sources/normalization/static-tailwind/StaticCard.tsx');
 
 function invoke(args, input) {
+  assert.ok(args.includes('--catalog'));
+  const catalog = args[args.indexOf('--catalog') + 1];
   const result = spawnSync(process.execPath, [executable, ...args, '--json'], {
     cwd: repositoryRoot,
-    env: { ...process.env },
+    env: { ...process.env, HOME: dirname(catalog), BLOCKBASE_HOME: catalog },
     input,
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   return JSON.parse(result.stdout);
 }
+
+test('21st.dev format preserves the paste and rewrites only the installed demo', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'blockbase-source-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const paste = await readFile(join(repositoryRoot, 'packages/core/test/fixtures/twentyfirst/current-format.txt'));
+  const direct = invoke(['import', '-', '--from', '21st', '--catalog', join(root, 'direct')], paste).data;
+  assert.deepEqual(await readFile(direct.paste.rawPastePath), paste);
+  assert.deepEqual(direct.demo.rewrites, [{ from: '@/components/ui/skyline-card', to: '@block' }]);
+  assert.match(await readFile(direct.demo.path, 'utf8'), /from "@block"/);
+
+  await t.test('inbox handoff inspects the returned component ID after one import', async () => {
+    const catalog = ['--catalog', join(root, 'inbox')];
+    const item = invoke(['inbox', 'add', '-', '--from', '21st', ...catalog], paste).data;
+    assert.equal(item.from, '21st');
+    assert.deepEqual(await readFile(join(item.payloadPath, 'paste.txt')), paste);
+    const saved = invoke(['inbox', 'import', item.id, ...catalog]).data;
+    assert.equal(saved.discarded, true);
+    assert.deepEqual(saved.demo.rewrites, direct.demo.rewrites);
+    assert.equal(saved.revisionId, direct.revisionId);
+    const inspected = invoke(['inspect', saved.manifest.componentId, ...catalog]).data;
+    assert.equal(inspected.manifest.componentId, saved.manifest.componentId);
+    assert.deepEqual(await readFile(join(inspected.packagePath, 'source-paste.txt')), paste);
+  });
+});
+
+test('standard React import and parking preserve a common UI alias without a source format', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'blockbase-generic-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = Buffer.from('import { SkylineCard } from "@/components/ui/skyline-card"\r\nexport function Panel() { return <SkylineCard /> }\r\n');
+  const args = ['-', '--entry-point', 'Panel.tsx', '--catalog', join(root, 'catalog')];
+  const saved = invoke(['import', ...args], source).data;
+  assert.equal(saved.paste, undefined);
+  assert.equal(saved.demo, undefined);
+  assert.deepEqual(await readFile(join(saved.revisionPath, 'original', 'Panel.tsx')), source);
+  const parked = invoke(['inbox', 'add', ...args], source).data;
+  assert.equal(parked.from, undefined);
+  assert.deepEqual(await readFile(join(parked.payloadPath, 'Panel.tsx')), source);
+});
 
 test('blockbase-capture has file, directory, and stdin parity with immutable reports and indexes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'blockbase-capture-parity-'));

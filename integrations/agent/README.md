@@ -5,7 +5,8 @@ The files at this directory's root are the canonical agent integration source:
 - `SKILL.md` is the umbrella router.
 - `skills/*/SKILL.md` contains the focused workflows: capture, inbox, find-and-fit, organize, and audit.
 - `plugin.json` is the Claude Code plugin manifest. The generator copies it to `generated/claude-code/.claude-plugin/plugin.json`.
-- `references/commands/*.md` is loaded per CLI operation.
+- `agents/roles.json` defines triggers and display colors. The three Markdown files in `agents/` contain the shared instructions for capture, fit and read-only audit.
+- `references/commands/*.md` defines CLI syntax. Capture and Inbox consult `references/sources/index.md` and load only the matching source guide. Add a new format by documenting its distinctive markers in the index and its workflow in a sibling Markdown file.
 - `providers/*.yaml` declares the three provider package targets.
 - `command-metadata.json` is generated from the live CLI registry and is not a
   second command authority.
@@ -13,8 +14,7 @@ The files at this directory's root are the canonical agent integration source:
 `generate.mjs` produces the provider packages under `generated/<provider>/`.
 Each package contains the same canonical skills, operation references, and
 registry metadata, plus a deterministic manifest identifying its provider and
-source hash. Provider descriptors change package placement metadata only; they
-do not add workflow or transformation logic.
+source hash. The generator emits Markdown agent definitions for Claude Code and Cursor and TOML definitions for Codex. Shared skills resolve references from their installed directory. Copy installs include the agent definitions. Linked installs expose skills and the CLI only. If a host cannot delegate, the assistant follows the same skill directly.
 
 Regenerate after changing a canonical source:
 
