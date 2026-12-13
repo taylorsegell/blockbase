@@ -4,7 +4,7 @@ import { clearProject, close, connect, prompt, stop, watch, type AgentEvent, typ
 import { ProjectContext } from './ProjectContext';
 import { Adaptation } from './Adaptation';
 import { ToolCall } from './ToolCall';
-import type { CatalogAgentView } from '../components/SidebarAgent';
+import { agentLayoutMessage, type CatalogAgentView } from '../lib/agent-dock.ts';
 import type { AgentToolActivity, AgentTurnContext } from '@blockbase/mcp/agent-host';
 import './panel.css';
 
@@ -51,6 +51,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     };
     window.addEventListener('message', updateView);
     window.parent.postMessage({ type: 'blockbase:agent-ready' }, config.parentOrigin);
+    window.parent.postMessage(agentLayoutMessage('sidebar'), config.parentOrigin);
     window.addEventListener('pagehide', release);
     return () => {
       window.removeEventListener('message', updateView);
