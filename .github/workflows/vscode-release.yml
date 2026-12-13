@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: vscode-marketplace
     permissions:
-      contents: read
+      contents: write # needed by the final step to create the GitHub Release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -84,4 +84,10 @@ jobs:
       - name: Publish to Open VSX
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx --yes ovsx@0 publish blockbase.vsix
+        run: npx --yes ovsx@0.10.12 publish blockbase.vsix
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" blockbase.vsix --verify-tag --title "$TAG"
