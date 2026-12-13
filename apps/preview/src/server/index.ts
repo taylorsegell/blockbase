@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -53,11 +54,13 @@ const nm = (spec: string): string => {
   return resolve(packageDir(parts.slice(0, nameLength).join('/')), ...parts.slice(nameLength));
 };
 
-/** Vite's dependency pre-bundle cache. Per-user and outside the package and the catalog. */
-function viteCacheDir(): string {
-  if (process.env.XDG_CACHE_HOME) return join(process.env.XDG_CACHE_HOME, 'blockbase', 'vite');
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'blockbase', 'vite');
-  return join(homedir(), '.cache', 'blockbase', 'vite');
+/** Isolate pre-bundles so another checkout or catalog cannot replace dependencies in use. */
+function viteCacheDir(catalogRoot: string): string {
+  const cacheRoot = process.env.XDG_CACHE_HOME || (process.platform === 'darwin'
+    ? join(homedir(), 'Library', 'Caches')
+    : join(homedir(), '.cache'));
+  const key = createHash('sha256').update(JSON.stringify([previewRoot, catalogRoot])).digest('hex').slice(0, 16);
+  return join(cacheRoot, 'blockbase', 'vite', key);
 }
 
 const OPTIMIZE_INCLUDE = [
@@ -145,7 +148,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     configFile: false,
     // The Vite cache lives in the user cache dir: the installed package may be read-only, and it
     // must never land in the catalog.
-    cacheDir: viteCacheDir(),
+    cacheDir: viteCacheDir(catalogRoot),
     plugins: [
       agentPanelDiscovery(() => agentPanel?.url),
       dumpSuspensePlugin(),
