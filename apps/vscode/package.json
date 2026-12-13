@@ -5,9 +5,12 @@
   "publisher": "arkitect",
   "author": "Taylor Segell",
   "license": "MIT",
-  "version": "0.0.1",
-  "private": true,
+  "version": "1.0.0",
   "icon": "media/icon.png",
+  "keywords": ["blockbase", "catalog", "components", "ui", "design system"],
+  "galleryBanner": { "color": "#1e1e1e", "theme": "dark" },
+  "homepage": "https://github.com/taylorsegell/blockbase#readme",
+  "bugs": { "url": "https://github.com/taylorsegell/blockbase/issues" },
   "repository": {
     "type": "git",
     "url": "https://github.com/taylorsegell/blockbase.git",
@@ -18,7 +21,7 @@
     "node": ">=24"
   },
   "extensionKind": ["ui"],
-  "categories": ["Other"],
+  "categories": ["Visualization", "Other"],
   "activationEvents": ["onStartupFinished"],
   "capabilities": {
     "virtualWorkspaces": true,
