@@ -15,8 +15,7 @@
     "container:smoke": "node scripts/container-smoke.mjs",
     "typecheck": "pnpm --filter @blockbase/contracts typecheck && pnpm --filter @blockbase/core typecheck && pnpm --filter @blockbase/mcp typecheck && pnpm --filter @blockbase/preview typecheck && pnpm --filter @blockbase/cli typecheck && tsc -p tsconfig.consumer.json --noEmit",
     "pack:smoke": "pnpm build && node scripts/pack-smoke.mjs",
-    "release:dry": "pnpm build && pnpm -r --filter @blockbase/contracts --filter @blockbase/core --filter @blockbase/mcp --filter @blockbase/cli --filter @blockbase/preview publish --access public --no-git-checks --dry-run",
-    "release:publish": "pnpm build && pnpm -r --filter @blockbase/contracts --filter @blockbase/core --filter @blockbase/mcp --filter @blockbase/cli --filter @blockbase/preview publish --access public --no-git-checks"
+    "release:dry": "pnpm build && pnpm -r --filter @blockbase/contracts --filter @blockbase/core --filter @blockbase/mcp --filter @blockbase/cli --filter @blockbase/preview publish --access public --no-git-checks --dry-run"
   },
   "devDependencies": {
     "@ast-grep/napi": "^0.45.3",
