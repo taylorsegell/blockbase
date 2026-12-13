@@ -1,18 +1,29 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createRoot } from 'react-dom/client';
-import { clearProject, close, connect, prompt, stop, watch, type AgentEvent, type AgentSession, type ReviewedProject } from './session';
+import type { ThreadMessageLike } from '@assistant-ui/react';
+import { SlidersHorizontal } from 'lucide-react';
+import {
+  clearProject, close, connect, createPreference, deletePreference, deleteThread, getThread, listPreferences, listThreads, prompt,
+  resetPreferences, stop, updatePreference, watch,
+  type AgentEvent, type AgentSession, type ReviewedProject,
+} from './session';
 import { ProjectContext } from './ProjectContext';
 import { Adaptation } from './Adaptation';
-import { ToolCall } from './ToolCall';
-import type { CatalogAgentView } from '../components/SidebarAgent';
-import type { AgentToolActivity, AgentTurnContext } from '@blockbase/mcp/agent-host';
+import { agentLayoutMessage, type AgentLayoutMode, type CatalogAgentView } from '../lib/agent-dock.ts';
+import type { AgentTurnContext, PersistenceState, ThreadDestination, ThreadReference, ThreadSummary } from '@blockbase/mcp/agent-host';
+import { canReviewTurn, persistenceNotice, referenceMarker, restoreTurns, type Outcome, type Turn } from './thread-restore.ts';
+import { mergeTool, turnQueue, turnsToMessages, type TurnQueue } from './assistant/turn-messages.ts';
+import { useAgentRuntime, type AgentRuntimeHost } from './assistant/agent-runtime';
+import { messageParts } from './assistant/message-parts';
+import { BlockbaseAssistant, type BlockbaseAssistantProps } from './assistant/blockbase-assistant';
+import { PreferencesView, type PreferenceApi } from './assistant/PreferencesView';
+import { saveAsPreferenceDraft, usedLabel } from './assistant/preference-messages.ts';
 import './panel.css';
 
 type Bootstrap = { token: string; parentOrigin: string; adapterId: string; destinations: Array<{ id: string; label: string }> };
-type Outcome = Extract<AgentEvent, { type: 'turn.finished' }>['payload']['reason'];
-type Turn = { key: string; question: string; answer: string; tools: AgentToolActivity[]; context?: AgentTurnContext; outcome?: Outcome };
-type Pending = { key: string; id?: string };
+type Pending = { key: string; id?: string; queue: TurnQueue<AgentEvent>; stopRequested?: boolean };
 type Connection = 'idle' | 'connecting' | 'connected' | 'disconnected';
+type Displayed = { key: string; seed: ThreadMessageLike[] };
 
 const outcomeLabels: Record<Outcome, string> = {
   completed: 'Complete', cancelled: 'Stopped', failed: 'Turn failed', disconnected: 'Connection lost',
@@ -20,6 +31,12 @@ const outcomeLabels: Record<Outcome, string> = {
 const connectionLabels: Record<Connection, string> = {
   idle: 'Ready to connect', connecting: 'Connecting…', connected: 'Connected', disconnected: 'Disconnected',
 };
+const RESTORE_NOTICE = 'Earlier messages restored. The agent starts a fresh session.';
+const IN_USE_NOTICE = 'That thread is open elsewhere. Started a new thread.';
+
+function errorCode(error: unknown) {
+  return error instanceof Error ? error.message : undefined;
+}
 
 function AgentPanel({ config }: { config: Bootstrap }) {
   const [connection, setConnection] = useState<Connection>('idle');
@@ -28,16 +45,27 @@ function AgentPanel({ config }: { config: Bootstrap }) {
   const [includeDetails, setIncludeDetails] = useState(true);
   const [destinationId, setDestinationId] = useState('');
   const [attachment, setAttachment] = useState<ReviewedProject>();
-  const [draft, setDraft] = useState('');
   const [error, setError] = useState<string>();
   const [activity, setActivity] = useState<'sending' | 'running' | 'stopping'>();
+  const [mode, setMode] = useState<AgentLayoutMode>('mini');
+  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [threadsLoading, setThreadsLoading] = useState(false);
+  const [persistence, setPersistence] = useState<PersistenceState>('on');
+  const [currentThreadId, setCurrentThreadId] = useState<string>();
+  const [references, setReferences] = useState<ThreadReference[]>([]);
+  const [destinationStatus, setDestinationStatus] = useState<ThreadDestination[]>([]);
+  const [restoredNotice, setRestoredNotice] = useState(false);
+  const [inUseNotice, setInUseNotice] = useState(false);
+  const [displayed, setDisplayed] = useState<Displayed>(() => ({ key: crypto.randomUUID(), seed: [] }));
+  // The Design preferences view replaces the transcript in sidebar mode while open.
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [preferenceDraft, setPreferenceDraft] = useState<string>();
+  const preferencesButton = useRef<HTMLButtonElement>(null);
   const sessionRef = useRef<AgentSession | undefined>(undefined);
   const pendingRef = useRef<Pending | undefined>(undefined);
   const connectingRef = useRef(false);
   const controllerRef = useRef<AbortController | undefined>(undefined);
-  const followHistory = useRef(true);
-  const history = useRef<HTMLDivElement>(null);
-  const composer = useRef<HTMLTextAreaElement>(null);
+  const retryRef = useRef<(question: string) => void>(undefined);
 
   useEffect(() => {
     const updateView = (event: MessageEvent) => {
@@ -47,6 +75,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     };
     const release = () => {
       controllerRef.current?.abort();
+      // Closes the live adapter session only; the stored thread stays for the next load.
       if (sessionRef.current) void close(sessionRef.current).catch(() => undefined);
     };
     window.addEventListener('message', updateView);
@@ -59,13 +88,36 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     };
   }, [config.parentOrigin]);
 
+  const changeMode = useCallback((next: AgentLayoutMode) => {
+    // The mini bar has no transcript: the view closes and an unsaved draft is dropped.
+    if (next === 'mini') {
+      setPreferencesOpen(false);
+      setPreferenceDraft(undefined);
+    }
+    document.documentElement.dataset.agentLayout = next;
+    window.parent.postMessage(agentLayoutMessage(next), config.parentOrigin);
+    setMode(next);
+  }, [config.parentOrigin]);
+
+  // The host learns the starting mode once the iframe is ready; every later change posts from `changeMode`.
   useEffect(() => {
-    if (!history.current || !followHistory.current) return;
-    history.current.scrollTop = history.current.scrollHeight;
-  }, [turns]);
+    document.documentElement.dataset.agentLayout = 'mini';
+    window.parent.postMessage(agentLayoutMessage('mini'), config.parentOrigin);
+  }, [config.parentOrigin]);
 
   function patchTurn(key: string, patch: (turn: Turn) => Turn) {
     setTurns((previous) => previous.map((turn) => turn.key === key ? patch(turn) : turn));
+  }
+
+  async function refreshThreads() {
+    try {
+      const list = await listThreads(config.token);
+      setThreads(list.threads);
+      setPersistence(list.persistence);
+      return list;
+    } catch {
+      return undefined;
+    }
   }
 
   function finish(outcome: Outcome) {
@@ -74,6 +126,10 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     pendingRef.current = undefined;
     setActivity(undefined);
     patchTurn(current.key, (turn) => ({ ...turn, outcome }));
+    current.queue.push({ seq: 0, turnId: current.id ?? '', type: 'turn.finished', payload: { reason: outcome } });
+    current.queue.close();
+    // The host writes the turn before publishing `turn.finished`, so the list now includes it and the notice is current.
+    void refreshThreads();
   }
 
   function apply(event: AgentEvent) {
@@ -88,58 +144,151 @@ function AgentPanel({ config }: { config: Bootstrap }) {
       finish(event.payload.reason);
       return;
     }
+    current.queue.push(event);
     if (event.type === 'message.delta') {
       const text = event.payload.text;
       patchTurn(current.key, (turn) => ({ ...turn, answer: turn.answer + text }));
       return;
     }
-
     const update = event.payload;
-    patchTurn(current.key, (turn) => {
-      const found = turn.tools.some((tool) => tool.toolCallId === update.toolCallId);
-      return {
-        ...turn,
-        tools: found
-          ? turn.tools.map((tool) => tool.toolCallId === update.toolCallId ? { ...tool, ...update } : tool)
-          : [...turn.tools, update],
-      };
-    });
+    patchTurn(current.key, (turn) => ({ ...turn, tools: mergeTool(turn.tools, update) }));
+  }
+
+  /** Abort the watch and forget the session before closing it, so the watch never runs its disconnected path (E15). */
+  async function closeLive() {
+    const session = sessionRef.current;
+    controllerRef.current?.abort();
+    controllerRef.current = undefined;
+    sessionRef.current = undefined;
+    const pending = pendingRef.current;
+    pendingRef.current = undefined;
+    pending?.queue.close();
+    setActivity(undefined);
+    setAttachment(undefined);
+    setConnection('idle');
+    if (session) await close(session).catch(() => undefined);
+  }
+
+  /** Connects to `threadId` (or a new thread) and shows its stored turns. A refused attach retries once without an id. */
+  async function openSession(threadId?: string): Promise<boolean> {
+    setConnection('connecting');
+    setError(undefined);
+    let session: AgentSession;
+    try {
+      session = await connect(config.token, config.adapterId, threadId);
+    } catch (reason) {
+      const code = errorCode(reason);
+      if (threadId && (code === 'thread_not_found' || code === 'thread_in_use')) {
+        setInUseNotice(code === 'thread_in_use');
+        return openSession(undefined);
+      }
+      setConnection('disconnected');
+      setError('Could not start the agent. Check that the adapter is installed and signed in, then reconnect.');
+      return false;
+    }
+    let restored: Turn[] = [];
+    let detail: Awaited<ReturnType<typeof getThread>> | undefined;
+    if (threadId && session.threadId === threadId) {
+      try {
+        detail = await getThread(config.token, threadId);
+        restored = restoreTurns(detail.thread, detail.references);
+      } catch {
+        setError('Earlier messages could not be loaded. New messages still go to this thread.');
+      }
+    }
+    sessionRef.current = session;
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setTurns(restored);
+    setReferences(detail?.references ?? []);
+    setDestinationStatus(detail?.destinations ?? []);
+    setDisplayed({ key: session.threadId ?? crypto.randomUUID(), seed: turnsToMessages(restored) });
+    setPreferenceDraft(undefined);
+    setCurrentThreadId(session.threadId);
+    setPersistence(session.persistence);
+    setRestoredNotice(restored.length > 0);
+    setConnection('connected');
+    void watch(session, controller.signal, apply)
+      .catch(() => undefined)
+      .finally(() => {
+        if (controller.signal.aborted || sessionRef.current !== session) return;
+        sessionRef.current = undefined;
+        finish('disconnected');
+        setConnection('disconnected');
+        setAttachment(undefined);
+        setError('The session ended. Reconnect to continue in a new session.');
+        void close(session).catch(() => undefined);
+      });
+    return true;
   }
 
   async function establish() {
     if (sessionRef.current || connectingRef.current) return;
     connectingRef.current = true;
-    setConnection('connecting');
-    setError(undefined);
+    setThreadsLoading(true);
+    setInUseNotice(false);
     try {
-      const session = await connect(config.token, config.adapterId);
-      sessionRef.current = session;
-      const controller = new AbortController();
-      controllerRef.current = controller;
-      setConnection('connected');
-      void watch(session, controller.signal, apply)
-        .catch(() => undefined)
-        .finally(() => {
-          if (controller.signal.aborted || sessionRef.current !== session) return;
-          sessionRef.current = undefined;
-          finish('disconnected');
-          setConnection('disconnected');
-          setAttachment(undefined);
-          setError('The session ended. Reconnect to continue in a new session.');
-          void close(session).catch(() => undefined);
-        });
-      requestAnimationFrame(() => composer.current?.focus());
-    } catch {
-      setConnection('disconnected');
-      setError('Could not start the agent. Check that the adapter is installed and signed in, then reconnect.');
+      const list = await refreshThreads();
+      setThreadsLoading(false);
+      await openSession(list?.threads[0]?.id);
+    } finally {
+      setThreadsLoading(false);
+      connectingRef.current = false;
+    }
+  }
+
+  /** Select, New and delete-current: the live session changes first, then the transcript (C7b). */
+  async function switchTo(threadId: string | undefined) {
+    if (pendingRef.current || connectingRef.current) return;
+    connectingRef.current = true;
+    setInUseNotice(false);
+    try {
+      await closeLive();
+      await openSession(threadId);
     } finally {
       connectingRef.current = false;
     }
   }
 
-  async function send(question: string) {
+  async function removeThread(threadId: string) {
+    if (pendingRef.current || connectingRef.current) return;
+    if (threadId === currentThreadId && sessionRef.current) {
+      connectingRef.current = true;
+      try {
+        await closeLive();
+        await deleteThread(config.token, threadId).catch((reason) => {
+          if (errorCode(reason) !== 'thread_not_found') setError('Could not delete the thread. Try again.');
+        });
+        await openSession(undefined);
+      } finally {
+        connectingRef.current = false;
+      }
+    } else {
+      try {
+        await deleteThread(config.token, threadId);
+      } catch (reason) {
+        if (errorCode(reason) !== 'thread_not_found') {
+          await refreshThreads();
+          throw reason;
+        }
+      }
+    }
+    await refreshThreads();
+  }
+
+  async function startTurn(question: string) {
+    // Sending closes the preferences view so the answer is visible.
+    setPreferencesOpen(false);
+    setPreferenceDraft(undefined);
+    const key = crypto.randomUUID();
+    setTurns((previous) => [...previous, { key, question, answer: '', tools: [] }]);
+    setRestoredNotice(false);
+    setInUseNotice(false);
     const session = sessionRef.current;
-    if (!session || !question || pendingRef.current || !view?.context) return;
+    if (!session || !question || pendingRef.current || !view?.context) {
+      patchTurn(key, (turn) => ({ ...turn, outcome: 'failed' }));
+      return { turnKey: key };
+    }
     const context = {
       ...view.context,
       ...(!includeDetails && { details: undefined }),
@@ -148,40 +297,42 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         ...(attachment?.destinationId === destinationId && { projectAttachmentId: attachment.id }),
       }),
     };
-    const current: Pending = { key: crypto.randomUUID() };
+    const current: Pending = { key, queue: turnQueue<AgentEvent>() };
     pendingRef.current = current;
     setActivity('sending');
-    setDraft('');
     setError(undefined);
-    followHistory.current = true;
-    setTurns((previous) => [...previous, { key: current.key, question, answer: '', tools: [] }]);
     try {
-      const { turnId } = await prompt(session, current.key, question, context);
+      const { turnId } = await prompt(session, key, question, context);
       setAttachment((stored) => stored === attachment ? undefined : stored);
       if (pendingRef.current === current) {
         current.id = turnId;
         setActivity('running');
+        if (current.stopRequested) void cancel(key);
       }
-    } catch (error) {
+    } catch (reason) {
       if (pendingRef.current === current) {
         finish('failed');
-        if (error instanceof Error && error.message === 'project_context_expired') {
+        if (errorCode(reason) === 'project_context_expired') {
           setAttachment(undefined);
-          setDraft(question);
           setError('Review the project context again before attaching it.');
-          return;
+        } else {
+          setError(errorCode(reason) === 'selected_revision_unavailable'
+            ? 'The selected revision is unavailable. Refresh the catalog or choose another block, then retry.'
+            : 'Could not submit the turn. Try the message again.');
         }
-        setError(error instanceof Error && error.message === 'selected_revision_unavailable'
-          ? 'The selected revision is unavailable. Refresh the catalog or choose another block, then retry.'
-          : 'Could not submit the turn. Try the message again.');
       }
     }
+    return { turnKey: key, events: current.queue };
   }
 
-  async function cancel() {
+  async function cancel(turnKey: string) {
     const current = pendingRef.current;
     const session = sessionRef.current;
-    if (!current?.id || !session || activity !== 'running') return;
+    if (!current || current.key !== turnKey || !session) return;
+    if (!current.id) {
+      current.stopRequested = true;
+      return;
+    }
     setActivity('stopping');
     setError(undefined);
     try {
@@ -194,50 +345,86 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     }
   }
 
+  const hostRef = useRef<AgentRuntimeHost>({ startTurn, cancel });
+  useLayoutEffect(() => {
+    hostRef.current = { startTurn, cancel };
+  });
+
   const last = turns.at(-1);
-  const canRetry = last?.outcome && last.outcome !== 'completed' && view?.context;
   const selection = view?.context?.view === 'block' ? view.context.block : undefined;
   const destination = config.destinations.find(({ id }) => id === destinationId);
-  const canReview = !activity && last?.outcome === 'completed' && last.context?.view === 'block'
+  const canReview = !activity && !!last && canReviewTurn(last) && last.outcome === 'completed' && last.context?.view === 'block'
     && last.context.block.componentId === selection?.componentId && last.context.block.revisionId === selection?.revisionId
     && last.context.destinationId === destinationId && last.tools.some((tool) => tool.result?.kind === 'adaptation');
-  return (
-    <main className="agent">
-      <header className="agent-header">
-        <div className="connection" role="status" data-state={connection}>
-          <span className="indicator" aria-hidden="true" />{connectionLabels[connection]}
-        </div>
-        <p className="context">
-          {selection ? <>Viewing <strong>{view.displayName ?? selection.componentId}</strong> · <Revision value={selection.revisionId} /></>
-            : view?.context === null ? 'Selected block unavailable. Choose a block or return to Catalog.'
-            : view ? 'No block selected' : 'Waiting for catalog selection…'}
-        </p>
-      </header>
+  const canRetry = !!last?.outcome && last.outcome !== 'completed' && !!view?.context && !activity && connection === 'connected';
 
-      {error ? <p className="error" role="alert">{error}</p> : null}
-      <div className="history" role="log" aria-label="Conversation" aria-live="off" ref={history} tabIndex={0}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          followHistory.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
-        }}
-      >
-        {!turns.length && connection === 'connected' ? <p className="hint">Ask about a component in the catalog.</p> : null}
-        {turns.map((turn) => (
-          <section className="turn" aria-label="Turn" key={turn.key}>
-            <p className="question">{turn.question}</p>
-            {turn.context && <TurnContext context={turn.context} />}
-            {turn.tools.length ? (
-              <ul className="tools" aria-label="Catalog tool activity">
-                {turn.tools.map((tool) => (
-                  <ToolCall key={tool.toolCallId} tool={tool} catalogOrigin={config.parentOrigin} />
-                ))}
-              </ul>
-            ) : null}
-            {turn.answer ? <p className="answer">{turn.answer}</p> : null}
-            {turn.outcome && turn.outcome !== 'completed' ? <p className="outcome">{outcomeLabels[turn.outcome]}</p> : null}
-          </section>
-        ))}
+  const marker = useCallback((componentId: string, revisionId: string) => {
+    const reference = references.find((entry) => entry.componentId === componentId && entry.revisionId === revisionId);
+    return reference ? referenceMarker(reference) : undefined;
+  }, [references]);
+  const partComponents = useMemo(() => messageParts(config.parentOrigin, marker), [config.parentOrigin, marker]);
+  const turnKeys = useMemo(() => turns.map((turn) => turn.key), [turns]);
+  const turnsByKey = useMemo(() => new Map(turns.map((turn) => [turn.key, turn])), [turns]);
+
+  const preferenceApi = useMemo<PreferenceApi>(() => ({
+    list: () => listPreferences(config.token),
+    create: (text) => createPreference(config.token, text),
+    update: (id, text) => updatePreference(config.token, id, text),
+    remove: (id) => deletePreference(config.token, id),
+    reset: () => resetPreferences(config.token),
+  }), [config.token]);
+
+  const openPreferences = useCallback((draft?: string) => {
+    if (mode !== 'sidebar') changeMode('sidebar');
+    setPreferenceDraft(draft);
+    setPreferencesOpen(true);
+  }, [mode, changeMode]);
+
+  const messageExtras = useCallback<NonNullable<BlockbaseAssistantProps['messageExtras']>>((turnKey, role) => {
+    const turn = turnKey ? turnsByKey.get(turnKey) : undefined;
+    if (!turn) return null;
+    if (role === 'user') {
+      const used = turn.context?.preferences ?? [];
+      const restoredCount = turn.restored && !used.length ? turn.preferenceCount ?? 0 : 0;
+      return (
+        <>
+          {turn.context ? <TurnContext context={turn.context} marker={marker} destinations={destinationStatus} /> : null}
+          {used.length > 0 && (
+            <details className="turn-context preferences-used" aria-label="Design preferences used">
+              <summary>{usedLabel(used.length, false)}</summary>
+              <ul>{used.map((note) => <li key={note.id}>{note.text}</li>)}</ul>
+            </details>
+          )}
+          {restoredCount > 0 && <p className="turn-context preferences-used">{usedLabel(restoredCount, true)}</p>}
+          {turn.question && (
+            <button type="button" className="save-preference" onClick={() => openPreferences(saveAsPreferenceDraft(turn.question))}>
+              Save as preference
+            </button>
+          )}
+        </>
+      );
+    }
+    const failed = turn.outcome === 'failed' || turn.outcome === 'disconnected';
+    const retry = canRetry && turn === last;
+    if (!failed && !retry) return null;
+    return (
+      <div className="message-footer">
+        {failed && turn.outcome ? <span className="outcome">{outcomeLabels[turn.outcome]}</span> : null}
+        {retry ? <button className="secondary" type="button" onClick={() => retryRef.current?.(turn.question)}>Retry message</button> : null}
       </div>
+    );
+  }, [turnsByKey, marker, destinationStatus, canRetry, last, openPreferences]);
+
+  const notice = persistenceNotice(persistence);
+  const notices: ReactNode[] = [
+    error ? <p key="error" className="error" role="alert">{error}</p> : null,
+    restoredNotice ? <p key="restored" className="notice" role="status">{RESTORE_NOTICE}</p> : null,
+    inUseNotice ? <p key="in-use" className="notice" role="status">{IN_USE_NOTICE}</p> : null,
+    notice ? <p key="persistence" className="notice" role="status">{notice}</p> : null,
+  ].filter(Boolean);
+
+  const accessory = (
+    <>
       {canReview && selection && destination && sessionRef.current && (
         <Adaptation key={last.key} session={sessionRef.current} block={selection} destination={destination} ready={canReview} />
       )}
@@ -245,57 +432,113 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         <ProjectContext key={destination.id} session={sessionRef.current} destinationId={destination.id}
           attached={attachment} onAttach={setAttachment} />
       )}
-      <div className="sr-only" role="status">{activity ? 'Agent turn in progress' : last?.outcome ? outcomeLabels[last.outcome] : ''}</div>
-      {connection !== 'connected' ? (
-        <button className="primary" type="button" onClick={() => void establish()} disabled={connection === 'connecting'}>
-          {connection === 'connecting' ? 'Connecting…' : connection === 'disconnected' ? 'Reconnect' : 'Connect agent'}
-        </button>
-      ) : (
-        <form className="composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void send(draft.trim()); }}>
-          <textarea ref={composer} aria-label="Message" placeholder="Ask the agent…" value={draft}
-            onChange={(event) => setDraft(event.target.value)} maxLength={16_384} rows={3}
-          />
-          {config.destinations.length > 0 && selection && (
-            <label className="view-details">
-              Destination
-              <select value={destinationId} onChange={(event) => {
-                const session = sessionRef.current;
-                if (session && attachment) void clearProject(session, attachment.id).catch(() => undefined);
-                setAttachment(undefined);
-                setDestinationId(event.target.value);
-              }}>
-                <option value="">Choose project</option>
-                {config.destinations.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-              </select>
-            </label>
-          )}
-          <label className="view-details">
-            <input type="checkbox" checked={includeDetails} onChange={(event) => setIncludeDetails(event.target.checked)} />
-            Include view details
-          </label>
-          <div className="actions">
-            {canRetry && !activity && !draft ? (
-              <button className="secondary" type="button" onClick={() => void send(last.question)}>Retry message</button>
-            ) : null}
-            {activity ? (
-              <button className="stop" type="button" onClick={() => void cancel()} disabled={activity !== 'running'}>
-                {activity === 'sending' ? 'Sending…' : activity === 'stopping' ? 'Stopping…' : 'Stop'}
-              </button>
-            ) : (
-              <button className="primary" type="submit" disabled={!draft.trim() || !view?.context}>Send</button>
-            )}
-          </div>
-        </form>
-      )}
-    </main>
+    </>
   );
+
+  const composerOptions = connection === 'connected' ? (
+    <>
+      {config.destinations.length > 0 && selection && (
+        <label className="view-details">
+          Destination
+          <select value={destinationId} onChange={(event) => {
+            const session = sessionRef.current;
+            if (session && attachment) void clearProject(session, attachment.id).catch(() => undefined);
+            setAttachment(undefined);
+            setDestinationId(event.target.value);
+          }}>
+            <option value="">Choose project</option>
+            {config.destinations.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+      )}
+      <label className="view-details">
+        <input type="checkbox" checked={includeDetails} onChange={(event) => setIncludeDetails(event.target.checked)} />
+        Include view details
+      </label>
+    </>
+  ) : undefined;
+
+  const connectAction = connection !== 'connected' ? (
+    <button className="primary connect" type="button" onClick={() => void establish()} disabled={connection === 'connecting'}>
+      {connection === 'connecting' ? 'Connecting…' : connection === 'disconnected' ? 'Reconnect' : 'Connect agent'}
+    </button>
+  ) : undefined;
+
+  const disabledReason = view?.context === null ? 'Choose a block or return to Catalog.' : 'Waiting for catalog selection…';
+  const threadTitle = threads.find(({ id }) => id === currentThreadId)?.title;
+
+  return (
+    <>
+      <AssistantSurface
+        key={displayed.key}
+        host={hostRef}
+        seed={displayed.seed}
+        retryRef={retryRef}
+        mode={mode}
+        onModeChange={changeMode}
+        suggestions={['Find a pricing table', 'What does this block depend on?']}
+        statusLabel={<span className="connection" role="status" data-state={connection}><span className="indicator" aria-hidden="true" />{connectionLabels[connection]}</span>}
+        context={selection ? <>Viewing {view.displayName ?? selection.componentId} · <Revision value={selection.revisionId} /></>
+          : view?.context === null ? 'Selected block unavailable. Choose a block or return to Catalog.'
+          : view ? 'No block selected' : 'Waiting for catalog selection…'}
+        threadTitle={threadTitle}
+        history={{
+          threads, currentId: currentThreadId, loading: threadsLoading, disabled: !!activity || connection === 'connecting',
+          onSelect: (id) => switchTo(id),
+          onNew: () => switchTo(undefined),
+          onDelete: (id) => removeThread(id),
+        }}
+        notices={notices.length ? notices : undefined}
+        accessory={accessory}
+        headerActions={(
+          <button type="button" ref={preferencesButton} aria-label="Design preferences" title="Design preferences"
+            aria-pressed={preferencesOpen} onClick={() => preferencesOpen ? setPreferencesOpen(false) : openPreferences()}>
+            <SlidersHorizontal size={16} aria-hidden="true" />
+          </button>
+        )}
+        panelView={preferencesOpen && mode === 'sidebar' ? (
+          <PreferencesView api={preferenceApi} initialDraft={preferenceDraft} returnFocus={preferencesButton}
+            onClose={() => {
+              setPreferencesOpen(false);
+              setPreferenceDraft(undefined);
+            }} />
+        ) : undefined}
+        messageExtras={messageExtras}
+        turnKeys={turnKeys}
+        partComponents={partComponents}
+        composerOptions={composerOptions}
+        disabled={connection !== 'connected' || !view?.context}
+        disabledReason={connection !== 'connected' ? 'Connect the agent first.' : disabledReason}
+        connectAction={connectAction}
+      />
+      <div className="sr-only" role="status">{activity ? 'Agent turn in progress' : last?.outcome ? outcomeLabels[last.outcome] : ''}</div>
+    </>
+  );
+}
+
+/** Keyed by the displayed thread: a new key starts a fresh runtime seeded with that thread's restored messages. */
+function AssistantSurface({ host, seed, retryRef, ...props }: Omit<BlockbaseAssistantProps, 'runtime'> & {
+  host: RefObject<AgentRuntimeHost>;
+  seed: readonly ThreadMessageLike[];
+  retryRef: RefObject<((question: string) => void) | undefined>;
+}) {
+  const runtime = useAgentRuntime(host, seed);
+  useEffect(() => {
+    retryRef.current = (question) => runtime.thread.append({ role: 'user', content: [{ type: 'text', text: question }] });
+    return () => { retryRef.current = undefined; };
+  }, [runtime, retryRef]);
+  return <BlockbaseAssistant runtime={runtime} {...props} />;
 }
 
 function Revision({ value }: { value: string }) {
   return <code title={value}>{value.slice('sha256:'.length, 'sha256:'.length + 8)}</code>;
 }
 
-function TurnContext({ context }: { context: AgentTurnContext }) {
+function TurnContext({ context, marker, destinations }: {
+  context: AgentTurnContext;
+  marker: (componentId: string, revisionId: string) => string | undefined;
+  destinations: readonly ThreadDestination[];
+}) {
   const { details } = context;
   const viewDetails = [context.destinationLabel, ...(details ? [
     details.preview && `${details.preview} preview`,
@@ -303,17 +546,23 @@ function TurnContext({ context }: { context: AgentTurnContext }) {
     details.theme,
     context.workspace && 'Configured workspace',
   ] : [])].filter(Boolean).join(' · ');
+  const blockMarker = context.view === 'block' ? marker(context.block.componentId, context.block.revisionId) : undefined;
+  const destinationUnavailable = context.view === 'block' && context.destinationId
+    && destinations.some(({ id, status }) => id === context.destinationId && status === 'unavailable');
   return (
-    <div className="turn-context" aria-label="Context used">
+    <details className="turn-context" aria-label="Context used">
+      <summary>Context used</summary>
       <p>{context.view === 'block'
-        ? <>{context.displayName ?? context.block.componentId} · <Revision value={context.block.revisionId} /></>
+        ? <>{context.displayName ?? context.block.componentId} · <Revision value={context.block.revisionId} />{blockMarker && <span className="reference-marker">{blockMarker}</span>}</>
         : 'No block selected'}</p>
       {viewDetails && <p>{viewDetails}</p>}
+      {destinationUnavailable && <p><span className="reference-marker">Destination unavailable</span></p>}
       {context.project && <details><summary>Shared project context</summary><pre>{JSON.stringify(context.project, null, 2)}</pre></details>}
-    </div>
+    </details>
   );
 }
 
+document.documentElement.dataset.agentLayout = 'mini';
 const meta = document.querySelector<HTMLMetaElement>('meta[name="blockbase-agent"]')!;
 const config: Bootstrap = JSON.parse(meta.content);
 meta.remove();

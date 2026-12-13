@@ -4,6 +4,7 @@
 
 export const PREVIEW_PARAM = 'preview';
 export const FRAME_PARAM = 'frame';
+export const FRAME_MODE_PARAM = 'mode';
 export const LIGHTBOX_STATE_KEY = 'bbLightbox';
 export const LIGHTBOX_KEY_MESSAGE = 'blockbase:lightbox-key';
 
@@ -32,8 +33,9 @@ export function hrefWithPreview(
   return `${loc.pathname}${query ? `?${query}` : ''}${loc.hash}`;
 }
 
-export function frameSrc(loc: { pathname: string }, id: string): string {
-  return `${loc.pathname}?${FRAME_PARAM}=${encodeURIComponent(id)}`;
+export function frameSrc(loc: { pathname: string }, id: string, mode?: 'page' | 'thumb'): string {
+  const source = `${loc.pathname}?${FRAME_PARAM}=${encodeURIComponent(id)}`;
+  return mode ? `${source}&${FRAME_MODE_PARAM}=${mode}` : source;
 }
 
 /** The lightbox entry on `history.state`, or null when missing or malformed. */

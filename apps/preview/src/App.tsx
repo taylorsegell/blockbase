@@ -10,6 +10,7 @@ import {
   Search,
   Star,
   Sun,
+  X,
 } from 'lucide-react';
 import blockbaseLogo from './blockbase-logo.svg';
 import { useTheme } from '@/components/theme-provider';
@@ -21,7 +22,8 @@ import { CollectionTabs } from './components/CollectionTabs';
 import { TagEditor } from './components/TagEditor';
 import { BlockHandoff, copyHandoff } from './components/BlockHandoff';
 import { CommandPalette, type PaletteItem } from './components/CommandPalette';
-import { SidebarAgent, type CatalogAgentView } from './components/SidebarAgent';
+import { AgentDock } from './components/AgentDock';
+import type { CatalogAgentView } from './lib/agent-dock';
 import {
   SidebarFolder,
   SidebarFooter,
@@ -30,14 +32,13 @@ import {
   SidebarItem,
   SidebarKbd,
   SidebarLeaf,
-  SidebarModeTabs,
-  type SidebarMode,
 } from './components/SidebarNav';
 import { categoryLabel, categoryMark } from './components/category-mark';
 import { GenericBlock } from './render/GenericBlock';
 import { PreviewFrame } from './render/PreviewFrame';
 import { useLibrary } from './library/useLibrary';
 import { usePreviewLightbox } from './hooks/usePreviewLightbox';
+import { frameSrc } from './lib/lightbox-url';
 import { PreviewLightbox } from './components/PreviewLightbox';
 import {
   EAGLE_EYE_AVATAR_CATEGORY,
@@ -48,7 +49,8 @@ import {
   placeEntry,
   sectionKey,
 } from './lib/buckets';
-import { brandLabel, tagLabels } from './lib/brand-label';
+import { brandLabel } from './lib/brand-label';
+import { blockSearchText, filterBlocks } from './lib/block-filter.ts';
 import type { CatalogEntry, Collection } from './library/types';
 import './index.css';
 import './styles/jarvis-preview.css';
@@ -76,6 +78,13 @@ type PreviewRoute = {
 
 const NO_ROUTE = { blockRef: '', collectionId: '', category: '', bucket: '' };
 const AI_AVATARS_KEY = sectionKey('ai', 'avatars');
+
+// These blocks use the full viewport or interact with the document itself.
+const FRAMED_PREVIEW_IDS = new Set([
+  'cmp_local_elias',
+  'cmp_local_kiln-pixel-heat-hero',
+  'cmp_scroll-areas_smooth-scroll',
+]);
 
 // Does not need the catalog: block refs are resolved after the fetch.
 function routeFromHash(): PreviewRoute {
@@ -143,22 +152,10 @@ function tabClass(selected: boolean) {
   }`;
 }
 
-function blockSearchText(block: CatalogEntry) {
-  return [
-    block.slug, block.displayName, block.category, block.bucket ?? '',
-    brandLabel(block.namespace), ...block.tags, ...tagLabels(block.tags),
-  ].join(' ');
-}
-
 export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const [sidebarMode, setSidebarMode] = useState<SidebarMode>('catalog');
-  const [agentOpened, setAgentOpened] = useState(false);
-  const showSidebarMode = (mode: SidebarMode) => {
-    if (mode === 'agent') setAgentOpened(true);
-    setSidebarMode(mode);
-  };
+  const [selectedTag, setSelectedTag] = useState<string | undefined>();
   const [route, setRoute] = useState(routeFromHash);
   // On phones the rail stacks above the stage; start it closed so the catalog leads.
   const [sidebarOpen, setSidebarOpen] = useState(
@@ -231,18 +228,16 @@ export function App() {
       }
       event.preventDefault();
       setSidebarOpen(true);
-      setSidebarMode('catalog');
       window.requestAnimationFrame(() => searchRef.current?.focus());
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return catalogBlocks;
-    return catalogBlocks.filter((block) => blockSearchText(block).toLowerCase().includes(q));
-  }, [catalogBlocks, query]);
+  const filtered = useMemo(
+    () => filterBlocks(catalogBlocks, { query, tag: selectedTag }),
+    [catalogBlocks, query, selectedTag],
+  );
 
   // Bucket first (brick, build, creation, others, imported), then category
   // alphabetically inside each bucket; sections are keyed `bucket:category`.
@@ -274,7 +269,7 @@ export function App() {
     () => [...new Set(grouped.map((group) => group.bucket))].sort(compareBuckets),
     [grouped],
   );
-  const filtering = query.trim().length > 0;
+  const filtering = query.trim().length > 0 || Boolean(selectedTag);
   const anySectionOpen =
     groupedBuckets.some((bucket) => sectionOpen[bucketKey(bucket)] ?? true) ||
     grouped.some(({ key }) => sectionOpen[key] ?? filtering);
@@ -572,11 +567,8 @@ export function App() {
               onClick={goHome}
             />
           )}
-          <SidebarModeTabs mode={sidebarMode} onChange={showSidebarMode} />
         </div>
-        <div id="sidebar-catalog-panel" role="tabpanel" aria-labelledby="sidebar-catalog-tab" hidden={sidebarMode !== 'catalog'}
-          className={sidebarMode === 'catalog' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
-        >
+        <div id="sidebar-catalog-panel" className="flex min-h-0 flex-1 flex-col">
           <div className="px-3">
             {view === 'catalog' ? (
               <label className="sidebar-nav-row group mt-2 flex items-center gap-2.5 rounded-[6px] px-2.5 py-[7px] text-muted-foreground transition-colors focus-within:bg-foreground/5 focus-within:text-foreground hover:bg-foreground/5">
@@ -591,6 +583,22 @@ export function App() {
                 />
                 <SidebarKbd>/</SidebarKbd>
               </label>
+            ) : null}
+            {view === 'catalog' && selectedTag ? (
+              <div className="mt-1 flex px-1">
+                <span className="inline-flex max-w-full items-center gap-1 rounded-full border bg-foreground/[0.04] py-0.5 ps-2.5 pe-1 text-xs text-foreground">
+                  <span className="text-muted-foreground">Tag</span>
+                  <span className="truncate font-medium">{brandLabel(selectedTag)}</span>
+                  <button
+                    type="button"
+                    aria-label={`Clear tag filter: ${brandLabel(selectedTag)}`}
+                    onClick={() => setSelectedTag(undefined)}
+                    className="rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X aria-hidden={true} className="size-3" />
+                  </button>
+                </span>
+              </div>
             ) : null}
             <div className="mt-0.5 flex flex-col gap-0.5">
               <SidebarItem
@@ -628,7 +636,27 @@ export function App() {
                 />
               </SidebarGroup>
             ) : loading ? null : filtered.length === 0 ? (
-              <p className="px-2.5 py-6 text-[13px] text-muted-foreground">No blocks match that filter.</p>
+              <div className="flex flex-col items-start gap-2 px-2.5 py-6 text-[13px] text-muted-foreground">
+                <p>No blocks match that filter.</p>
+                {query.trim() ? (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    className="rounded-md border px-2.5 py-1 text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Clear search
+                  </button>
+                ) : null}
+                {selectedTag ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTag(undefined)}
+                    className="rounded-md border px-2.5 py-1 text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Clear tag filter
+                  </button>
+                ) : null}
+              </div>
             ) : (
               <nav aria-label="Block catalog" className="flex flex-col gap-4">
                 {groupedBuckets.map((bucket) => {
@@ -691,11 +719,8 @@ export function App() {
             )}
           </div>
         </div>
-        {agentOpened ? <SidebarAgent selected={sidebarMode === 'agent'} view={agentView} dark={dark} /> : (
-          <section id="sidebar-agent-panel" role="tabpanel" aria-labelledby="sidebar-agent-tab" hidden />
-        )}
         <SidebarFooter>
-          {sidebarMode === 'catalog' && view === 'catalog' ? (
+          {view === 'catalog' ? (
             <SidebarItem
               icon={ChevronsDownUp}
               title="Collapse all"
@@ -834,22 +859,31 @@ export function App() {
               <TagEditor
                 tags={active.tags}
                 disabled={!writable}
-                onFilterTag={(tag) => setQuery(brandLabel(tag))}
+                onFilterTag={(tag) => setSelectedTag(tag)}
                 onChange={(tags) => {
                   void saveTags(active.componentId, tags);
                 }}
               />
             </header>
-            <div className="preview-canvas min-h-0 flex-1 overflow-auto">
-              <div
-                className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10"
-                data-jarvis-preview={active.category === 'jarvis' && active.slug !== 'jarvis-chat-shell' ? '' : undefined}
-              >
-                <PreviewFrame blockKey={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}>
-                  <GenericBlock key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`} entry={active} />
-                </PreviewFrame>
+            {FRAMED_PREVIEW_IDS.has(active.componentId) ? (
+              <iframe
+                key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}
+                className="min-h-0 w-full flex-1 border-0"
+                src={frameSrc(window.location, active.componentId, 'page')}
+                title={`${active.displayName} preview`}
+              />
+            ) : (
+              <div className="preview-canvas min-h-0 flex-1 overflow-auto">
+                <div
+                  className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10"
+                  data-jarvis-preview={active.category === 'jarvis' && active.slug !== 'jarvis-chat-shell' ? '' : undefined}
+                >
+                  <PreviewFrame blockKey={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}>
+                    <GenericBlock key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`} entry={active} />
+                  </PreviewFrame>
+                </div>
               </div>
-            </div>
+            )}
           </>
         ) : view === 'collection' ? (
           <>
@@ -885,7 +919,7 @@ export function App() {
         ) : null}
       </main>
       {removedCard ? (
-        <div className="fixed inset-x-4 bottom-4 z-40 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md sm:left-auto sm:max-w-md">
+        <div className="fixed inset-x-4 bottom-4 z-50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md sm:left-auto sm:max-w-md">
           <span role="status" className="min-w-0 break-words">
             {removedCard.restoreError === 'reorder'
               ? `Restored ${removedCard.name}. Its position could not be restored.`
@@ -922,6 +956,7 @@ export function App() {
           opener={lightbox.opener}
         />
       ) : null}
+      <AgentDock view={agentView} dark={dark} />
     </div>
   );
 }

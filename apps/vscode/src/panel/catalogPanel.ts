@@ -13,6 +13,12 @@ export interface NavigateMessage {
   src: string;
 }
 
+/** Extension -> webview -> catalog page: the IDE switched between light and dark. */
+export interface ThemeMessage {
+  type: "blockbase:theme";
+  theme: IdeTheme;
+}
+
 export function ideTheme(): IdeTheme {
   const kind = vscode.window.activeColorTheme.kind;
   return kind === vscode.ColorThemeKind.Light || kind === vscode.ColorThemeKind.HighContrastLight ? "light" : "dark";
@@ -120,7 +126,9 @@ export class CatalogPanel implements vscode.Disposable {
       portMapping: [{ webviewPort: port, extensionHostPort: port }],
     });
     panel.webview.onDidReceiveMessage((message: unknown) => this.onMessage(message));
+    const themeSubscription = vscode.window.onDidChangeActiveColorTheme(() => this.onThemeChange(panel));
     panel.onDidDispose(() => {
+      themeSubscription.dispose();
       if (this.panel === panel) {
         this.panel = undefined;
         this.port = undefined;
@@ -132,6 +140,13 @@ export class CatalogPanel implements vscode.Disposable {
 
   private src(port: number, target: CatalogTarget | undefined): string {
     return buildCatalogUrl({ port, theme: ideTheme(), target }).replace(catalogOrigin(port), this.externalOrigin);
+  }
+
+  /** Relays the IDE light/dark choice to the catalog page; only the frame page listens for it. */
+  private onThemeChange(panel: vscode.WebviewPanel): void {
+    if (this.panel !== panel || this.view !== "frame") return;
+    const message: ThemeMessage = { type: "blockbase:theme", theme: ideTheme() };
+    void panel.webview.postMessage(message);
   }
 
   /** Only reacts while the not-running view shows; the frame page never changes on a state event. */

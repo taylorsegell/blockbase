@@ -6,6 +6,7 @@ import {
   THEME_STORAGE_KEY,
   type ThemeMode,
 } from '@/lib/themes-config';
+import { parseEmbeddedParams, parseThemeMessage, resolveInitialTheme } from '@/lib/embedded-params';
 
 type ThemeProviderProps = {
   children: React.ReactNode;
@@ -27,19 +28,48 @@ export function ThemeProvider({
   children,
   defaultTheme = DEFAULT_THEME,
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = useState(() => {
-    if (typeof window === 'undefined') return defaultTheme;
-    return window.localStorage.getItem(THEME_STORAGE_KEY) || defaultTheme;
+  // Embedded pages (VS Code) follow the URL theme and never read or write storage.
+  const [initial] = useState(() => {
+    if (typeof window === 'undefined') return { theme: defaultTheme, persist: true };
+    const params = parseEmbeddedParams(window.location.search);
+    return resolveInitialTheme({
+      embedded: params.embedded,
+      urlTheme: params.theme,
+      storedTheme: () => window.localStorage.getItem(THEME_STORAGE_KEY),
+      fallback: defaultTheme,
+    });
   });
+  const persist = initial.persist;
+  const [theme, setThemeState] = useState(initial.theme);
 
   useEffect(() => {
     applyThemeToDocument(theme);
   }, [theme]);
 
+  useEffect(() => {
+    if (!persist) return;
+    const syncTheme = (event: StorageEvent) => {
+      if (event.key === THEME_STORAGE_KEY) setThemeState(event.newValue || defaultTheme);
+    };
+    window.addEventListener('storage', syncTheme);
+    return () => window.removeEventListener('storage', syncTheme);
+  }, [defaultTheme]);
+
+  useEffect(() => {
+    if (persist) return;
+    const applyHostTheme = (event: MessageEvent) => {
+      if (event.source !== window.parent) return;
+      const next = parseThemeMessage(event.data);
+      if (next) setThemeState((current) => `${parseTheme(current).colorTheme}-${next}`);
+    };
+    window.addEventListener('message', applyHostTheme);
+    return () => window.removeEventListener('message', applyHostTheme);
+  }, [persist]);
+
   const setTheme = useCallback((next: string) => {
-    window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    if (persist) window.localStorage.setItem(THEME_STORAGE_KEY, next);
     setThemeState(next);
-  }, []);
+  }, [persist]);
 
   const { colorTheme, mode } = parseTheme(theme);
 

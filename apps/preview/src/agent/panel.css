@@ -1,5 +1,4 @@
 :root {
-  color-scheme: dark;
   --ink: #e6e8ec;
   --muted: #a2a7b2;
   --surface: #22252a;
@@ -11,7 +10,6 @@
   font: 13px/1.45 system-ui, sans-serif;
 }
 :root[data-mode="light"] {
-  color-scheme: light;
   --ink: #25282e;
   --muted: #5d6571;
   --surface: #f0f1f3;
@@ -21,25 +19,23 @@
   --good: #247657;
   --error: #a32836;
 }
+/* The colour scheme is declared only for the sidebar: in mini the iframe must match the catalog page, which
+   declares none, or the browser paints an opaque canvas behind the transparent bar. */
+:root[data-agent-layout="sidebar"] { color-scheme: dark; }
+:root[data-mode="light"][data-agent-layout="sidebar"] { color-scheme: light; }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body { color: var(--ink); }
 p, ul { margin: 0; }
-.agent { display: flex; height: 100%; flex-direction: column; gap: 10px; padding: 2px 4px 10px; }
-.agent-header { display: grid; gap: 5px; padding: 2px 0 10px; border-bottom: 1px solid var(--line); }
 .connection { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .indicator { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 [data-state="connected"] .indicator { background: var(--good); }
 [data-state="disconnected"] .indicator { background: var(--error); }
-.context, .hint, .tool-status, .outcome { color: var(--muted); font-size: 12px; }
-.context { overflow-wrap: anywhere; }
-.context strong { color: var(--ink); font-weight: 500; }
-.history { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
-.turn { display: grid; gap: 8px; padding: 3px 2px 14px; overflow-wrap: anywhere; }
-.question, .answer { white-space: pre-wrap; }
-.question { justify-self: end; max-width: 100%; padding: 7px 9px; border-radius: 8px; background: var(--surface); }
-.answer { padding: 0 2px; }
-.tools { display: grid; gap: 6px; padding: 0; list-style: none; font-size: 12px; }
+.tool-status, .outcome { color: var(--muted); font-size: 12px; }
+.notice { color: var(--muted); }
+.reference-marker { margin-inline-start: 6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--error); font-size: 11px; white-space: nowrap; }
+.message-footer { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }
+.tools { display: grid; gap: 6px; padding: 0; list-style: none; font-size: 12px; white-space: normal; }
 .tool-call { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .tool-header, .tool-matches li { display: flex; justify-content: space-between; gap: 8px; }
 .tool-header strong { font-weight: 600; }
@@ -51,19 +47,19 @@ p, ul { margin: 0; }
 .tool-call a:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
 .tool-error { color: var(--error); }
 .error { color: var(--error); font-size: 12px; }
-.composer { display: grid; gap: 6px; }
 textarea, button { color: inherit; font: inherit; border-radius: 6px; }
 textarea { width: 100%; resize: none; padding: 7px 8px; border: 1px solid var(--line); background: var(--surface); }
 textarea::placeholder { color: var(--muted); }
 .actions { display: flex; gap: 6px; justify-content: flex-end; }
 button { cursor: pointer; padding: 5px 9px; border: 1px solid var(--line); background: var(--surface); }
 button:disabled { opacity: .55; cursor: default; }
-button:focus-visible, textarea:focus-visible, .history:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
 .primary { color: var(--accent-ink); background: var(--accent); border-color: transparent; font-weight: 600; }
 .stop { color: var(--error); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.turn-context { color: var(--muted); font-size: 11px; }
+.turn-context { margin-top: 6px; color: var(--muted); font-size: 11px; }
+.turn-context summary { cursor: pointer; }
 .view-details { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
 .view-details input { margin: 0; }
 

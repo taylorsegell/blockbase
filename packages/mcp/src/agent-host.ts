@@ -2,21 +2,31 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
 import { prepareProjectAttachment, type ProjectAttachment } from './agent-project-context.js';
-import { sep } from 'node:path';
-import { IndexError } from '@blockbase/core';
+import { basename, dirname, join, sep } from 'node:path';
+import { IndexError, inspectComponent } from '@blockbase/core';
 import { z } from 'zod';
 import { UnsupportedCapability, connectAgent, type AgentAdapter, type AgentEvent } from './agent-connection.js';
 import { AgentAdaptationError, applyAgentAdaptation, destinationSchema, prepareAgentAdaptation, resolveDestination, type AgentDestination } from './agent-adaptation.js';
-import { agentContextSchema, blockPinSchema, resolveAgentContext, type AgentTurnContext, type BlockPin } from './agent-turn-context.js';
-import { READ_TOOLS } from './agent-tool-evidence.js';
+import { agentContextSchema, blockPinSchema, requireRevisionFiles, resolveAgentContext, type AgentTurnContext, type BlockPin } from './agent-turn-context.js';
+import { READ_TOOLS, type AgentToolActivity } from './agent-tool-evidence.js';
+import {
+  THREAD_LIMITS, createThreadStore, isThreadId, mergeToolActivity, resolveStateDir, workspaceId,
+  type PersistenceState, type StoredContext, type StoredThreadRecord, type StoredTurn, type ThreadDestination, type ThreadReference, type ThreadStore,
+} from './agent-store.js';
+import { createPreferenceStore, selectPreferences, type PreferenceState, type PreferenceStore, type SelectedPreference } from './agent-preferences.js';
 
 export type { ProjectAttachment } from './agent-project-context.js';
 export type { AdaptationReview, AdaptationOutcome } from './agent-adaptation.js';
 export type { AgentContextRequest, AgentTurnContext } from './agent-turn-context.js';
 export type { AgentToolActivity } from './agent-tool-evidence.js';
+export type { PersistenceState, StoredThread, StoredTurn, ThreadDestination, ThreadReference, ThreadSummary } from './agent-store.js';
+export type { Preference, PreferenceRejection, PreferenceState, SelectedPreference } from './agent-preferences.js';
 
 const API = '/api/agent/v1/sessions';
+const PREFERENCE_ROUTE = /^\/api\/agent\/v1\/preferences(?:\/([^/?#]+))?$/;
+const PREFERENCE_REASONS = new Set(['empty', 'too_long', 'invalid_characters', 'selection_state', 'secret_like', 'limit']);
 const MAX_SESSIONS = 4;
 const CANCEL_GRACE = 3_000;
 const REPLAY_LIMIT = 256;
@@ -36,15 +46,35 @@ const optionsSchema = z.object({
     env: z.record(z.string()).optional(),
     modeId: z.string().min(1).optional(),
   }).strict(),
+  stateDir: z.string().min(1).optional(),
+  persistence: z.enum(['on', 'off']).default('on'),
 }).strict();
 
-export type AgentHostOptions = { catalogRoot: string; workspace: string; port?: number; adapter: AgentAdapter; destination?: AgentDestination; destinations?: AgentDestination[] };
+export type AgentHostOptions = {
+  catalogRoot: string; workspace: string; port?: number; adapter: AgentAdapter; destination?: AgentDestination; destinations?: AgentDestination[];
+  /** Per-user state directory for stored threads. Precedence: this option, then `BLOCKBASE_STATE_DIR`, then the platform default. */
+  stateDir?: string;
+  /** `off` stores nothing and creates no file. Defaults to `on`. */
+  persistence?: 'on' | 'off';
+};
 type Agent = Awaited<ReturnType<typeof connectAgent>>;
 type EventEnvelope = AgentEvent & { v: 1; sessionId: string; seq: number; turnId: string };
-type Turn = { id: string; cancelTimer?: NodeJS.Timeout; cancelling: boolean; context?: AgentTurnContext };
+type TurnFinish = Extract<AgentEvent, { type: 'turn.finished' }>['payload'];
+type Turn = {
+  id: string; cancelTimer?: NodeJS.Timeout; cancelling: boolean; context?: AgentTurnContext;
+  // Notes sent with this turn (count only is stored); a synthetic catalog context is never stored.
+  preferenceCount?: number; syntheticContext?: boolean;
+  // Accumulated for storage; bounded by the per-thread byte cap.
+  clientTurnId: string; text: string; assistantText: string; tools: AgentToolActivity[]; size: number; truncated: boolean;
+  // Set once `finish` starts, so no second finish runs and no event interleaves before `turn.finished`.
+  finishing?: Promise<void>;
+};
+type Claim = object;
 type Session = {
   id: string;
   token: string;
+  threadId: string;
+  claim: Claim;
   agent: Agent;
   active?: Turn;
   preparing?: boolean;
@@ -59,7 +89,8 @@ type Session = {
 };
 
 class HttpError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
+  // `detail` carries only a fixed reason code (for example a preference rejection), never user text.
+  constructor(readonly status: number, readonly code: string, readonly detail?: { reason: string }) { super(code); }
 }
 
 function send(res: ServerResponse, status: number, body: unknown) {
@@ -112,29 +143,84 @@ function publish(session: Session, turn: Turn, event: AgentEvent) {
   for (const res of session.subscribers) writeEvent(res, envelope);
 }
 
-function finish(session: Session, turn: Turn, payload: Extract<AgentEvent, { type: 'turn.finished' }>['payload']) {
-  if (session.active !== turn) return;
-  clearTimeout(turn.cancelTimer);
-  session.active = undefined;
-  if (payload.reason !== 'completed') {
-    session.proposal = undefined;
-    session.review = undefined;
+/** True when one path equals, contains, or sits inside the other. */
+function overlaps(a: string, b: string) {
+  return a === b || a.startsWith(b + sep) || b.startsWith(a + sep);
+}
+
+/** The realpath of the nearest existing ancestor joined with the not-yet-existing remainder. */
+async function settledPath(path: string): Promise<string> {
+  const missing: string[] = [];
+  let current = path;
+  for (;;) {
+    try {
+      return join(await realpath(current), ...missing.reverse());
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return path;
+      missing.push(basename(current));
+      current = parent;
+    }
   }
-  publish(session, turn, { type: 'turn.finished', payload });
+}
+
+// Note text never reaches a stored thread: the context is stored without `preferences` (the strict
+// stored-context schema would refuse the whole turn otherwise), a synthetic context is dropped, and
+// only the number of notes used is kept.
+function storedTurn(turn: Turn, reason: TurnFinish['reason']): StoredTurn {
+  let context: StoredContext | undefined;
+  if (turn.context && !turn.syntheticContext) {
+    const { preferences: _notes, ...kept } = turn.context;
+    context = kept;
+  }
+  return {
+    id: turn.id, clientTurnId: turn.clientTurnId, text: turn.text,
+    ...(context && { context }),
+    assistantText: turn.assistantText, tools: turn.tools, reason,
+    ...(turn.preferenceCount && { preferenceCount: turn.preferenceCount }),
+  };
 }
 
 export type AgentBrowserSurface = (req: IncomingMessage, res: ServerResponse, startupToken: string) => boolean;
 
 export async function startAgentHost(input: AgentHostOptions, browserSurface?: AgentBrowserSurface) {
-  const { adapter, port, catalogRoot, workspace, destination: requestedDestination, destinations: requestedDestinations } = optionsSchema.parse(input);
+  const {
+    adapter, port, catalogRoot, workspace, destination: requestedDestination, destinations: requestedDestinations, stateDir, persistence,
+  } = optionsSchema.parse(input);
   const [catalog, cwd] = await Promise.all([realpath(catalogRoot), realpath(workspace)]);
   const configured = requestedDestinations ?? (requestedDestination ? [requestedDestination] : []);
   const resolved = await Promise.all(configured.map(resolveDestination));
   const destinations = new Map(resolved.map((destination) => [destination.id, destination]));
-  if (destinations.size !== resolved.length || resolved.some((destination) => [catalog, cwd].some((root) =>
-    root === destination.path || root.startsWith(destination.path + sep) || destination.path.startsWith(root + sep)))) {
+  if (destinations.size !== resolved.length || resolved.some((destination) => [catalog, cwd].some((root) => overlaps(root, destination.path)))) {
     throw new AgentAdaptationError('unsafe_destination');
   }
+
+  // Thread store: none when persistence is off. An explicit directory overlapping the catalog root,
+  // the workspace or a destination is a configuration error; a derived one turns persistence off.
+  let store: ThreadStore | undefined;
+  // Design preferences live beside the threads and exist exactly when the thread store does.
+  let preferences: PreferenceStore | undefined;
+  if (persistence === 'on') {
+    const location = resolveStateDir({ stateDir, env: process.env, platform: process.platform, home: homedir() });
+    const settled = await settledPath(location.path);
+    const unsafe = [catalog, cwd, ...resolved.map((destination) => destination.path)].some((root) => overlaps(settled, root));
+    if (unsafe && location.source === 'option') throw new AgentAdaptationError('unsafe_state_dir');
+    if (!unsafe) {
+      store = createThreadStore({ stateDir: location.path, workspaceId: workspaceId(cwd) });
+      preferences = createPreferenceStore({ stateDir: location.path, workspaceId: workspaceId(cwd) });
+    }
+  }
+  const pendingWrites = new Set<Promise<void>>();
+  // Thread ids held by a live session, a setup still connecting, or a delete in flight.
+  const claimedThreads = new Map<string, Claim>();
+  const persistenceState = async (): Promise<PersistenceState> => store ? store.status() : 'off';
+  // Preferences are `on` or `off` only; the thread cap never switches them off.
+  const preferenceState = async (): Promise<PreferenceState> => preferences ? preferences.status() : 'off';
+  const settleWrites = () => Promise.all(pendingWrites);
+  const release = (threadId: string, claim: Claim) => {
+    if (claimedThreads.get(threadId) === claim) claimedThreads.delete(threadId);
+  };
+
   let destinationBusy = false;
   const token = randomBytes(32).toString('base64url');
   const sessions = new Map<string, Session>();
@@ -142,58 +228,219 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
   let authority = '';
   const setups = new Set<Promise<void>>();
 
+  // The single persistence point. The turn stays active (and closing) until its write settles, so
+  // no new turn starts and no event interleaves; a store failure never fails the turn.
+  function finish(session: Session, turn: Turn, payload: TurnFinish): Promise<void> {
+    if (session.active !== turn) return Promise.resolve();
+    if (turn.finishing) return turn.finishing;
+    clearTimeout(turn.cancelTimer);
+    const write = (store ? store.appendTurn(session.threadId, storedTurn(turn, payload.reason), { adapterId: adapter.id }) : Promise.resolve())
+      .then(() => undefined, () => undefined);
+    pendingWrites.add(write);
+    void write.then(() => pendingWrites.delete(write));
+    turn.finishing = write.then(() => {
+      session.active = undefined;
+      if (payload.reason !== 'completed') {
+        session.proposal = undefined;
+        session.review = undefined;
+      }
+      publish(session, turn, { type: 'turn.finished', payload });
+    });
+    return turn.finishing;
+  }
+
+  function record(turn: Turn, event: AgentEvent) {
+    if (turn.truncated) return;
+    const addition = event.type === 'message.delta' ? Buffer.byteLength(event.payload.text)
+      : event.type.startsWith('tool.') ? Buffer.byteLength(JSON.stringify(event.payload)) : 0;
+    if (!addition) return;
+    // Stop accumulating once the turn could no longer fit in a thread file (the store refuses it anyway).
+    if (turn.size + addition > THREAD_LIMITS.bytes) {
+      turn.truncated = true;
+      return;
+    }
+    turn.size += addition;
+    if (event.type === 'message.delta') turn.assistantText += event.payload.text;
+    else if (event.type !== 'turn.context' && event.type !== 'turn.finished') turn.tools = mergeToolActivity(turn.tools, event.payload);
+  }
+
   async function createSession(req: IncomingMessage, res: ServerResponse) {
-    const { adapterId } = await readBody(req, z.object({ adapterId: z.string() }).strict());
+    const { adapterId, threadId: requested } = await readBody(req, z.object({ adapterId: z.string(), threadId: z.string().uuid().optional() }).strict());
     if (adapterId !== adapter.id) throw new HttpError(422, 'unsupported_capability');
     if (lifetime.signal.aborted) throw new HttpError(503, 'host_closing');
 
+    // Claim first, verify second: the check and the claim happen in one synchronous step.
+    const threadId = requested ?? randomUUID();
+    if (claimedThreads.has(threadId)) throw new HttpError(409, 'thread_in_use');
+    const claim: Claim = {};
+    claimedThreads.set(threadId, claim);
+    let handedOff = false;
     let session: Session | undefined;
     const aborted = new AbortController();
     const onClose = () => aborted.abort();
     res.once('close', onClose);
     try {
-      const agent = await connectAgent(adapter, cwd, catalog, (event) => {
-        if (!session?.active) return;
-        const context = session.active.context;
-        if (event.type === 'tool.finished' && event.payload.result?.kind === 'adaptation'
-            && context?.view === 'block' && context.destinationId && destinations.has(context.destinationId)) {
-          session.proposal = { bundleId: event.payload.result.bundleId, block: context.block, destinationId: context.destinationId };
-          session.review = undefined;
+      // One response for unknown, foreign and persistence-off threads, so no other workspace's thread is revealed.
+      if (requested && !(store && isThreadId(requested) && await store.has(requested))) throw new HttpError(404, 'thread_not_found');
+      if (lifetime.signal.aborted || aborted.signal.aborted) throw new HttpError(503, 'host_closing');
+      try {
+        const agent = await connectAgent(adapter, cwd, catalog, (event) => {
+          const active = session?.active;
+          if (!session || !active || active.finishing) return;
+          const context = active.context;
+          if (event.type === 'tool.finished' && event.payload.result?.kind === 'adaptation'
+              && context?.view === 'block' && context.destinationId && destinations.has(context.destinationId)) {
+            session.proposal = { bundleId: event.payload.result.bundleId, block: context.block, destinationId: context.destinationId };
+            session.review = undefined;
+          }
+          record(active, event);
+          publish(session, active, event);
+        }, () => {
+          const current = session;
+          if (!current) return;
+          current.disconnected = true;
+          const finishing = current.active ? finish(current, current.active, { reason: 'disconnected' }) : Promise.resolve();
+          void finishing.then(async () => {
+            for (const subscriber of current.subscribers) subscriber.end();
+            await settleWrites();
+            release(current.threadId, current.claim);
+          });
+        }, AbortSignal.any([lifetime.signal, aborted.signal]), resolved);
+        if (lifetime.signal.aborted || aborted.signal.aborted || agent.disconnected()) {
+          await agent.stop(false);
+          throw new HttpError(502, 'adapter_unavailable');
         }
-        publish(session, session.active, event);
-      }, () => {
-        if (!session) return;
-        session.disconnected = true;
-        if (session.active) finish(session, session.active, { reason: 'disconnected' });
-        for (const subscriber of session.subscribers) subscriber.end();
-      }, AbortSignal.any([lifetime.signal, aborted.signal]), resolved);
-      if (lifetime.signal.aborted || aborted.signal.aborted || agent.disconnected()) {
-        await agent.stop(false);
+        session = {
+          id: randomUUID(), token: randomBytes(32).toString('base64url'), threadId, claim, agent, disconnected: false,
+          events: [], subscribers: new Set(), turns: new Map(), seq: 0,
+        };
+        sessions.set(session.id, session);
+        handedOff = true;
+        const state = await persistenceState();
+        send(res, 201, {
+          sessionId: session.id, token: session.token,
+          capabilities: { protocolVersion: 1, stream: true, cancel: true, readTools: READ_TOOLS },
+          persistence: state,
+          ...(state !== 'off' && { threadId }),
+        });
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        if (error instanceof UnsupportedCapability) throw new HttpError(422, 'unsupported_capability');
         throw new HttpError(502, 'adapter_unavailable');
       }
-      session = {
-        id: randomUUID(), token: randomBytes(32).toString('base64url'), agent, disconnected: false,
-        events: [], subscribers: new Set(), turns: new Map(), seq: 0,
-      };
-      sessions.set(session.id, session);
-      send(res, 201, {
-        sessionId: session.id, token: session.token,
-        capabilities: { protocolVersion: 1, stream: true, cancel: true, readTools: READ_TOOLS },
-      });
-    } catch (error) {
-      if (error instanceof UnsupportedCapability) throw new HttpError(422, 'unsupported_capability');
-      throw new HttpError(502, 'adapter_unavailable');
     } finally {
       res.off('close', onClose);
+      if (!handedOff) release(threadId, claim);
     }
   }
 
   async function closeSession(session: Session) {
     session.disconnected = true;
-    if (session.active) finish(session, session.active, { reason: 'disconnected' });
+    if (session.active) await finish(session, session.active, { reason: 'disconnected' });
     for (const subscriber of session.subscribers) subscriber.end();
+    await settleWrites();
+    // Released before the adapter stop is awaited, so a quick reconnect does not meet 409.
+    release(session.threadId, session.claim);
     await session.agent.stop(true);
     sessions.delete(session.id);
+  }
+
+  async function references(thread: StoredThreadRecord): Promise<ThreadReference[]> {
+    const pairs = new Map<string, { componentId: string; revisionId: string }>();
+    const add = (componentId: string, revisionId: string) => {
+      const key = `${componentId}\n${revisionId}`;
+      if (!pairs.has(key)) pairs.set(key, { componentId, revisionId });
+    };
+    for (const turn of thread.turns) {
+      if (turn.context?.view === 'block') add(turn.context.block.componentId, turn.context.block.revisionId);
+      for (const tool of turn.tools) {
+        if (tool.result?.kind === 'search') for (const match of tool.result.matches) add(match.componentId, match.revisionId);
+        if (tool.result?.kind === 'component') add(tool.result.match.componentId, tool.result.match.revisionId);
+      }
+    }
+    return Promise.all([...pairs.values()].slice(0, 50).map(async ({ componentId, revisionId }): Promise<ThreadReference> => {
+      try {
+        const inspection = await inspectComponent(catalog, componentId, revisionId);
+        if (inspection.revisionId !== revisionId) throw new IndexError('COMPONENT_NOT_FOUND', 'Revision mismatch.', { revision: revisionId });
+        await requireRevisionFiles(inspection);
+        return { componentId, revisionId, status: inspection.manifest.currentRevision === revisionId ? 'current' : 'stale' };
+      } catch {
+        return { componentId, revisionId, status: 'unavailable' };
+      }
+    }));
+  }
+
+  function storedDestinations(thread: StoredThreadRecord): ThreadDestination[] {
+    const ids = new Set(thread.turns.flatMap((turn) => turn.context?.view === 'block' && turn.context.destinationId ? [turn.context.destinationId] : []));
+    return [...ids].map((id) => ({ id, status: destinations.has(id) ? 'current' : 'unavailable' }));
+  }
+
+  async function threadRoute(req: IncomingMessage, res: ServerResponse, id: string | undefined) {
+    if (!authorized(req, token)) throw new HttpError(401, 'unauthorized');
+    if (id === undefined) {
+      if (req.method !== 'GET') throw new HttpError(404, 'unknown_route');
+      await settleWrites();
+      const threads = store ? await store.list() : [];
+      send(res, 200, { persistence: await persistenceState(), threads });
+      return;
+    }
+    if (req.method === 'GET') {
+      await settleWrites();
+      const thread = store && isThreadId(id) ? await store.read(id) : null;
+      if (!thread) throw new HttpError(404, 'thread_not_found');
+      const { workspaceId: _workspace, ...visible } = thread;
+      send(res, 200, { thread: visible, references: await references(thread), destinations: storedDestinations(thread) });
+      return;
+    }
+    if (req.method === 'DELETE') {
+      if (!store || !isThreadId(id)) throw new HttpError(404, 'thread_not_found');
+      if (claimedThreads.has(id)) throw new HttpError(409, 'thread_in_use');
+      const claim: Claim = {};
+      claimedThreads.set(id, claim);
+      try {
+        await settleWrites();
+        if (!(await store.delete(id))) throw new HttpError(404, 'thread_not_found');
+      } finally {
+        release(id, claim);
+      }
+      res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+      return;
+    }
+    throw new HttpError(404, 'unknown_route');
+  }
+
+  async function preferenceRoute(req: IncomingMessage, res: ServerResponse, id: string | undefined) {
+    if (!authorized(req, token)) throw new HttpError(401, 'unauthorized');
+    const method = req.method ?? '';
+    if (!(id === undefined ? ['GET', 'POST', 'DELETE'] : ['PATCH', 'DELETE']).includes(method)) throw new HttpError(404, 'unknown_route');
+    const state = await preferenceState();
+    if (method === 'GET') {
+      send(res, 200, { persistence: state, items: state === 'on' && preferences ? await preferences.list() : [] });
+      return;
+    }
+    if (state === 'off' || !preferences) throw new HttpError(503, 'persistence_off');
+    const fail = (reason: string): never => {
+      if (reason === 'off') throw new HttpError(503, 'persistence_off');
+      if (reason === 'not_found') throw new HttpError(404, 'preference_not_found');
+      if (PREFERENCE_REASONS.has(reason)) throw new HttpError(422, 'preference_rejected', { reason });
+      throw new HttpError(500, 'internal_error');
+    };
+    const body = z.object({ text: z.string() }).strict();
+    if (method === 'POST') {
+      const result = await preferences.create((await readBody(req, body)).text);
+      if (!result.ok) return fail(result.reason);
+      send(res, 201, result.item);
+      return;
+    }
+    if (method === 'PATCH') {
+      const result = await preferences.update(id!, (await readBody(req, body)).text);
+      if (!result.ok) return fail(result.reason);
+      send(res, 200, result.item);
+      return;
+    }
+    const result = id === undefined ? await preferences.reset() : await preferences.remove(id);
+    if (!result.ok) return fail(result.reason);
+    res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -213,6 +460,11 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
         setups.delete(setup);
       }
     }
+    // Thread routes are matched before the session routes, whose final check rejects any other path.
+    const threadMatch = /^\/api\/agent\/v1\/threads(?:\/([^/?#]+))?$/.exec(path);
+    if (threadMatch) return threadRoute(req, res, threadMatch[1]);
+    const preferenceMatch = PREFERENCE_ROUTE.exec(path);
+    if (preferenceMatch) return preferenceRoute(req, res, preferenceMatch[1]);
     const projectRoute = /^\/api\/agent\/v1\/sessions\/([a-f0-9-]+)\/project-context(?:\/([a-f0-9-]+))?$/.exec(path);
     if (projectRoute && (req.method === 'POST' || req.method === 'DELETE')) {
       const session = sessions.get(projectRoute[1]);
@@ -342,6 +594,8 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
       if (session.turns.size >= TURN_LIMIT) throw new HttpError(429, 'turn_limit');
       session.preparing = true;
       let verified: AgentTurnContext | undefined;
+      let selected: SelectedPreference[] = [];
+      let syntheticContext = false;
       try {
         verified = context && await resolveAgentContext(catalog, context);
         if (verified?.view === 'block' && verified.destinationId) {
@@ -355,6 +609,17 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
             throw new HttpError(409, 'project_context_expired');
           }
           verified!.project = attachment.project;
+        }
+        // Notes are read only while preferences are on; a read error sends no notes and never fails the turn.
+        selected = preferences && await preferenceState() === 'on'
+          ? await preferences.list().then((items) => selectPreferences(items), () => [])
+          : [];
+        if (selected.length) {
+          if (!verified) {
+            verified = { view: 'catalog' };
+            syntheticContext = true;
+          }
+          verified.preferences = selected;
         }
         if (session.disconnected) throw new HttpError(409, 'adapter_disconnected');
         await session.agent.prepareContext(verified);
@@ -370,15 +635,19 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
       session.attachment = undefined;
       session.proposal = undefined;
       session.review = undefined;
-      const turn = { id: randomUUID(), cancelling: false, context: verified };
+      const turn: Turn = {
+        id: randomUUID(), cancelling: false, context: verified,
+        ...(selected.length && { preferenceCount: selected.length }), ...(syntheticContext && { syntheticContext }),
+        clientTurnId, text, assistantText: '', tools: [], size: Buffer.byteLength(text) + Buffer.byteLength(JSON.stringify(verified ?? null)), truncated: false,
+      };
       session.active = turn;
       session.turns.set(clientTurnId, { id: turn.id, signature });
       send(res, 202, { turnId: turn.id });
       if (verified) publish(session, turn, { type: 'turn.context', payload: verified });
       void session.agent.prompt(text, verified).then(({ stopReason }) => {
-        finish(session, turn, { reason: stopReason === 'cancelled' ? 'cancelled' : 'completed', stopReason });
+        void finish(session, turn, { reason: stopReason === 'cancelled' ? 'cancelled' : 'completed', stopReason });
       }, () => {
-        if (!session.disconnected && !session.agent.disconnected()) finish(session, turn, { reason: 'failed' });
+        if (!session.disconnected && !session.agent.disconnected()) void finish(session, turn, { reason: 'failed' });
       });
       return;
     }
@@ -387,10 +656,11 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
       if (turn?.id === turnId && !turn.cancelling) {
         turn.cancelling = true;
         const stop = () => {
-          if (session.active !== turn) return;
+          if (session.active !== turn || turn.finishing) return;
           session.disconnected = true;
-          finish(session, turn, { reason: 'cancelled' });
-          for (const subscriber of session.subscribers) subscriber.end();
+          void finish(session, turn, { reason: 'cancelled' }).then(() => {
+            for (const subscriber of session.subscribers) subscriber.end();
+          });
           void session.agent.stop(false).catch(() => undefined);
         };
         turn.cancelTimer = setTimeout(stop, CANCEL_GRACE);
@@ -408,7 +678,7 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
     void handle(req, res).catch((error: unknown) => {
       if (!res.destroyed && !res.headersSent) {
         send(res, error instanceof HttpError ? error.status : 500, {
-          error: { code: error instanceof HttpError ? error.code : 'internal_error' },
+          error: error instanceof HttpError ? { code: error.code, ...error.detail } : { code: 'internal_error' },
         });
       }
     });
@@ -432,6 +702,7 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
         const closed = [...sessions.values()].map(closeSession);
         server.closeAllConnections();
         await Promise.all([stopped, Promise.allSettled(setups), ...closed]);
+        await settleWrites();
       })();
       return closing;
     },

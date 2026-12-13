@@ -1,13 +1,12 @@
 // Pure helpers for live hover previews on block tiles: the single-slot hover
 // store, its timers, the miniature geometry and the frame message contract.
 // No React and erasable TypeScript only, so `node --test` can load this file.
-import { FRAME_PARAM } from './lightbox-url.ts';
+import { frameSrc } from './lightbox-url.ts';
 
 export const HOVER_INTENT_MS = 160;
 export const GRACE_MS = 600;
 export const READY_TIMEOUT_MS = 6000;
 export const THUMB_VIEWPORT_WIDTH = 1280;
-export const THUMB_MODE_PARAM = 'mode';
 export const THUMB_MODE = 'thumb';
 export const THUMB_MESSAGE = 'blockbase:thumb-state';
 
@@ -91,7 +90,7 @@ export function previewGeometry(width: number, height: number): PreviewGeometry 
 }
 
 export function thumbSrc(loc: { pathname: string }, id: string): string {
-  return `${loc.pathname}?${FRAME_PARAM}=${encodeURIComponent(id)}&${THUMB_MODE_PARAM}=${THUMB_MODE}`;
+  return frameSrc(loc, id, THUMB_MODE);
 }
 
 export function parseThumbMessage(data: unknown): { id: string; state: ThumbState } | null {

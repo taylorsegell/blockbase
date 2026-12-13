@@ -145,6 +145,18 @@ html.dark:not([data-theme]),
   border-right: 1px solid var(--border);
 }
 
+/* While the agent mini bar is shown (AgentDock sets the variable), keep the page's last rows scrollable clear of it. */
+:root[data-agent-bar] .preview-shell > main > .overflow-auto {
+  padding-bottom: var(--agent-bar-clearance);
+}
+
+/* The centered bar reaches the 17.5 rem sidebar only below 2 x (17.5 + 18) rem = 1136 px. */
+@media (max-width: 1136px) {
+  :root[data-agent-bar] .preview-sidebar {
+    padding-bottom: var(--agent-bar-clearance);
+  }
+}
+
 .preview-sidebar-toggle {
   position: absolute;
   top: 50%;
@@ -869,6 +881,21 @@ body,
   height: 100dvh;
   min-height: 100dvh;
   overflow: hidden;
+}
+
+/* Full-page blocks need the frame's document to own the scroll position. */
+html:has(.preview-page) {
+  height: auto;
+  overflow: auto;
+}
+
+.preview-page .preview-frame > * {
+  width: 100%;
+}
+
+html:has(.preview-page) :is(body, #root) {
+  height: auto;
+  overflow: visible;
 }
 
 body {

@@ -1,6 +1,16 @@
-import type { AgentContextRequest, AgentToolActivity, AgentTurnContext } from '@blockbase/mcp/agent-host';
+import type {
+  AgentContextRequest, AgentToolActivity, AgentTurnContext, PersistenceState, Preference, PreferenceState, StoredThread, ThreadDestination,
+  ThreadReference, ThreadSummary,
+} from '@blockbase/mcp/agent-host';
 
 const SESSIONS = '/api/agent/v1/sessions';
+const THREADS = '/api/agent/v1/threads';
+const PREFERENCES = '/api/agent/v1/preferences';
+
+/** A failed request: `message` is the host's error code; `reason` is set for a preference rejection. */
+export class RequestError extends Error {
+  constructor(code: string, readonly reason?: string) { super(code); }
+}
 
 export type AgentEvent = {
   seq: number;
@@ -12,10 +22,10 @@ export type AgentEvent = {
   | { type: 'turn.finished'; payload: { reason: 'completed' | 'cancelled' | 'failed' | 'disconnected' } }
 );
 
-export type AgentSession = { sessionId: string; token: string };
+export type AgentSession = { sessionId: string; token: string; persistence: PersistenceState; threadId?: string };
 
-async function request(path: string, token: string, init: RequestInit = {}) {
-  const response = await fetch(SESSIONS + path, {
+async function request(path: string, token: string, init: RequestInit = {}, root = SESSIONS) {
+  const response = await fetch(root + path, {
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -25,14 +35,56 @@ async function request(path: string, token: string, init: RequestInit = {}) {
   });
   if (!response.ok) {
     const details = await response.json().catch(() => undefined);
-    throw new Error(details?.error?.code ?? 'connection_failed');
+    const reason = details?.error?.reason;
+    throw new RequestError(details?.error?.code ?? 'connection_failed', typeof reason === 'string' ? reason : undefined);
   }
   return response;
 }
 
-export async function connect(token: string, adapterId: string): Promise<AgentSession> {
-  const response = await request('', token, { method: 'POST', body: JSON.stringify({ adapterId }) });
+export async function connect(token: string, adapterId: string, threadId?: string): Promise<AgentSession> {
+  const response = await request('', token, { method: 'POST', body: JSON.stringify(threadId ? { adapterId, threadId } : { adapterId }) });
   return response.json();
+}
+
+/** Thread routes use the startup bearer; they are host-level, not session routes. */
+export async function listThreads(token: string): Promise<{ persistence: PersistenceState; threads: ThreadSummary[] }> {
+  const response = await request('', token, {}, THREADS);
+  return response.json();
+}
+
+export type ThreadDetail = { thread: StoredThread; references: ThreadReference[]; destinations: ThreadDestination[] };
+
+export async function getThread(token: string, threadId: string): Promise<ThreadDetail> {
+  const response = await request(`/${encodeURIComponent(threadId)}`, token, {}, THREADS);
+  return response.json();
+}
+
+export async function deleteThread(token: string, threadId: string) {
+  await request(`/${encodeURIComponent(threadId)}`, token, { method: 'DELETE' }, THREADS);
+}
+
+/** Design preference routes use the startup bearer, like the thread routes. */
+export async function listPreferences(token: string): Promise<{ persistence: PreferenceState; items: Preference[] }> {
+  const response = await request('', token, {}, PREFERENCES);
+  return response.json();
+}
+
+export async function createPreference(token: string, text: string): Promise<Preference> {
+  const response = await request('', token, { method: 'POST', body: JSON.stringify({ text }) }, PREFERENCES);
+  return response.json();
+}
+
+export async function updatePreference(token: string, id: string, text: string): Promise<Preference> {
+  const response = await request(`/${encodeURIComponent(id)}`, token, { method: 'PATCH', body: JSON.stringify({ text }) }, PREFERENCES);
+  return response.json();
+}
+
+export async function deletePreference(token: string, id: string) {
+  await request(`/${encodeURIComponent(id)}`, token, { method: 'DELETE' }, PREFERENCES);
+}
+
+export async function resetPreferences(token: string) {
+  await request('', token, { method: 'DELETE' }, PREFERENCES);
 }
 
 export async function prompt(session: AgentSession, clientTurnId: string, text: string, context: AgentContextRequest): Promise<{ turnId: string }> {

@@ -1,6 +1,18 @@
+import { existsSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+// Optional test switches; without them the fixture behaves exactly as before.
+// TEST_FAIL_ONCE_MARKER: the first launch finds no marker file, creates it and exits before replying to initialize.
+// TEST_STARTUP_DELAY_MS: wait this many milliseconds before replying to initialize.
+const failOnce = process.env.TEST_FAIL_ONCE_MARKER;
+if (failOnce && !existsSync(failOnce)) {
+  writeFileSync(failOnce, 'launched\n');
+  process.exit(1);
+}
+const startupDelay = Number(process.env.TEST_STARTUP_DELAY_MS ?? 0);
 
 const sessionId = 'fixture-session';
 const input = createInterface({ input: process.stdin });
@@ -31,6 +43,7 @@ for await (const line of input) {
     continue;
   }
   if (method === 'initialize') {
+    if (startupDelay > 0) await delay(startupDelay);
     reply(id, { protocolVersion: Number(process.env.TEST_PROTOCOL ?? 1), agentCapabilities: { sessionCapabilities: { close: {} } } });
   }
   if (method === 'session/new') {

@@ -154,6 +154,24 @@ describe("CatalogPanel", () => {
     await panel().show();
     expect(mock.lastPanel().webview.html).toContain("theme=light");
   });
+
+  it("should post exactly one blockbase:theme message per theme change and drop the listener on dispose", async () => {
+    const p = panel();
+    await p.show();
+    const last = mock.lastPanel();
+    expect(mock.colorThemeChange.listenerCount).toBe(1);
+    mock.fireColorThemeChange(mock.ColorThemeKind.Light);
+    expect(last.posted).toEqual([{ type: "blockbase:theme", theme: "light" }]);
+    mock.fireColorThemeChange(mock.ColorThemeKind.HighContrast);
+    expect(last.posted).toEqual([
+      { type: "blockbase:theme", theme: "light" },
+      { type: "blockbase:theme", theme: "dark" },
+    ]);
+    p.dispose();
+    expect(mock.colorThemeChange.listenerCount).toBe(0);
+    mock.fireColorThemeChange(mock.ColorThemeKind.Light);
+    expect(last.posted).toHaveLength(2);
+  });
 });
 
 describe("open catalog command", () => {

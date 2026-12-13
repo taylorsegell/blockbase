@@ -4,7 +4,7 @@ import { startAgentHost, type AgentBrowserSurface, type AgentHostOptions } from 
 import type { Plugin } from 'vite';
 
 const PANEL = '/agent-panel/';
-type PanelConfig = Pick<AgentHostOptions, 'workspace' | 'adapter' | 'destination' | 'destinations'>;
+type PanelConfig = Pick<AgentHostOptions, 'workspace' | 'adapter' | 'destination' | 'destinations' | 'stateDir' | 'persistence'>;
 
 function escapeAttribute(value: string) {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -56,7 +56,10 @@ export async function startAgentPanel(
     return true;
   };
 
-  const host = await startAgentHost({ adapter: config.adapter, workspace: config.workspace, destination: config.destination, destinations: config.destinations, catalogRoot }, surface);
+  const host = await startAgentHost({
+    adapter: config.adapter, workspace: config.workspace, destination: config.destination, destinations: config.destinations,
+    stateDir: config.stateDir, persistence: config.persistence, catalogRoot,
+  }, surface);
   return { url: host.url + PANEL, close: host.close };
 }
 

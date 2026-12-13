@@ -28,7 +28,14 @@ function revisionLabel(revision: string) {
   return revision.slice('sha256:'.length, 'sha256:'.length + 8);
 }
 
-export function ToolCall({ tool, catalogOrigin }: { tool: AgentToolActivity; catalogOrigin: string }) {
+type Marker = (componentId: string, revisionId: string) => string | undefined;
+
+function ReferenceMarker({ marker, component }: { marker?: Marker; component: { componentId: string; revisionId: string } }) {
+  const label = marker?.(component.componentId, component.revisionId);
+  return label ? <span className="reference-marker">{label}</span> : null;
+}
+
+export function ToolCall({ tool, catalogOrigin, marker }: { tool: AgentToolActivity; catalogOrigin: string; marker?: Marker }) {
   const { input, result, status = 'pending' } = tool;
   const label = tool.title ? toolLabels[tool.title] : 'Catalog tool';
   return (
@@ -46,6 +53,7 @@ export function ToolCall({ tool, catalogOrigin }: { tool: AgentToolActivity; cat
                 <li key={component.componentId}>
                   <PreviewLink catalogOrigin={catalogOrigin} component={component} />
                   <code title={component.revisionId}>{revisionLabel(component.revisionId)}</code>
+                  <ReferenceMarker marker={marker} component={component} />
                 </li>
               ))}
             </ul>
@@ -54,7 +62,7 @@ export function ToolCall({ tool, catalogOrigin }: { tool: AgentToolActivity; cat
       )}
       {result?.kind === 'component' && (
         <>
-          <p><PreviewLink catalogOrigin={catalogOrigin} component={result.match} /></p>
+          <p><PreviewLink catalogOrigin={catalogOrigin} component={result.match} /> <ReferenceMarker marker={marker} component={result.match} /></p>
           <p className="tool-status">
             {result.framework} · {result.category} · <code title={result.match.revisionId}>{revisionLabel(result.match.revisionId)}</code>
           </p>

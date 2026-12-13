@@ -52,6 +52,7 @@ test('hrefWithPreview adds, replaces and removes preview, keeps path', () => {
 test('frameSrc keeps the path and encodes the id', () => {
   assert.equal(frameSrc({ pathname: '/' }, 'cmp_a'), '/?frame=cmp_a');
   assert.equal(frameSrc({ pathname: '/sub/' }, 'a b/c'), '/sub/?frame=a%20b%2Fc');
+  assert.equal(frameSrc({ pathname: '/sub/' }, 'a b/c', 'page'), '/sub/?frame=a%20b%2Fc&mode=page');
 });
 
 test('should reject malformed history state and keep unrelated keys on merge', () => {
