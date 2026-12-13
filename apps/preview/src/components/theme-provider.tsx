@@ -6,6 +6,12 @@ import {
   THEME_STORAGE_KEY,
   type ThemeMode,
 } from '@/lib/themes-config';
+import {
+  parseEmbeddedParams,
+  parseThemeMessage,
+  resolveInitialTheme,
+  themeChangePersists,
+} from '@/lib/embedded-params';
 
 type ThemeProviderProps = {
   children: React.ReactNode;
@@ -27,9 +33,21 @@ export function ThemeProvider({
   children,
   defaultTheme = DEFAULT_THEME,
 }: ThemeProviderProps) {
+  // Embedded (inside the IDE): the URL theme wins for this load and storage is never read or written.
+  const [embedded] = useState(
+    () => typeof window !== 'undefined' && parseEmbeddedParams(window.location.search).embedded,
+  );
   const [theme, setThemeState] = useState(() => {
     if (typeof window === 'undefined') return defaultTheme;
-    return window.localStorage.getItem(THEME_STORAGE_KEY) || defaultTheme;
+    const urlTheme = parseEmbeddedParams(window.location.search).theme;
+    return resolveInitialTheme({
+      embedded,
+      urlTheme,
+      get storedTheme() {
+        return window.localStorage.getItem(THEME_STORAGE_KEY);
+      },
+      fallback: defaultTheme,
+    }).theme;
   });
 
   useEffect(() => {
@@ -37,19 +55,32 @@ export function ThemeProvider({
   }, [theme]);
 
   useEffect(() => {
+    if (embedded) return;
     const syncTheme = (event: StorageEvent) => {
       if (event.key === THEME_STORAGE_KEY) setThemeState(event.newValue || defaultTheme);
     };
     window.addEventListener('storage', syncTheme);
     return () => window.removeEventListener('storage', syncTheme);
-  }, [defaultTheme]);
+  }, [defaultTheme, embedded]);
 
   const setTheme = useCallback((next: string) => {
-    window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    if (themeChangePersists(embedded)) window.localStorage.setItem(THEME_STORAGE_KEY, next);
     setThemeState(next);
-  }, []);
+  }, [embedded]);
 
   const { colorTheme, mode } = parseTheme(theme);
+
+  // The IDE relays later light/dark changes; accepted only when embedded and only from the parent.
+  useEffect(() => {
+    if (!embedded) return;
+    const applyIdeTheme = (event: MessageEvent) => {
+      if (event.source !== window.parent) return;
+      const next = parseThemeMessage(event.data);
+      if (next) setThemeState((current) => `${parseTheme(current).colorTheme}-${next}`);
+    };
+    window.addEventListener('message', applyIdeTheme);
+    return () => window.removeEventListener('message', applyIdeTheme);
+  }, [embedded]);
 
   const setColorTheme = useCallback(
     (name: string) => {
