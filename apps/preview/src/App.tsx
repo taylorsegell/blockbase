@@ -38,6 +38,7 @@ import { GenericBlock } from './render/GenericBlock';
 import { PreviewFrame } from './render/PreviewFrame';
 import { useLibrary } from './library/useLibrary';
 import { usePreviewLightbox } from './hooks/usePreviewLightbox';
+import { frameSrc } from './lib/lightbox-url';
 import { PreviewLightbox } from './components/PreviewLightbox';
 import {
   EAGLE_EYE_AVATAR_CATEGORY,
@@ -76,6 +77,13 @@ type PreviewRoute = {
 
 const NO_ROUTE = { blockRef: '', collectionId: '', category: '', bucket: '' };
 const AI_AVATARS_KEY = sectionKey('ai', 'avatars');
+
+// These blocks use the full viewport or interact with the document itself.
+const FRAMED_PREVIEW_IDS = new Set([
+  'cmp_local_elias',
+  'cmp_local_kiln-pixel-heat-hero',
+  'cmp_scroll-areas_smooth-scroll',
+]);
 
 // Does not need the catalog: block refs are resolved after the fetch.
 function routeFromHash(): PreviewRoute {
@@ -840,16 +848,25 @@ export function App() {
                 }}
               />
             </header>
-            <div className="preview-canvas min-h-0 flex-1 overflow-auto">
-              <div
-                className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10"
-                data-jarvis-preview={active.category === 'jarvis' && active.slug !== 'jarvis-chat-shell' ? '' : undefined}
-              >
-                <PreviewFrame blockKey={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}>
-                  <GenericBlock key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`} entry={active} />
-                </PreviewFrame>
+            {FRAMED_PREVIEW_IDS.has(active.componentId) ? (
+              <iframe
+                key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}
+                className="min-h-0 w-full flex-1 border-0"
+                src={frameSrc(window.location, active.componentId, 'page')}
+                title={`${active.displayName} preview`}
+              />
+            ) : (
+              <div className="preview-canvas min-h-0 flex-1 overflow-auto">
+                <div
+                  className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10"
+                  data-jarvis-preview={active.category === 'jarvis' && active.slug !== 'jarvis-chat-shell' ? '' : undefined}
+                >
+                  <PreviewFrame blockKey={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}>
+                    <GenericBlock key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`} entry={active} />
+                  </PreviewFrame>
+                </div>
               </div>
-            </div>
+            )}
           </>
         ) : view === 'collection' ? (
           <>

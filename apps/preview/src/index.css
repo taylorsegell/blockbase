@@ -871,6 +871,21 @@ body,
   overflow: hidden;
 }
 
+/* Full-page blocks need the frame's document to own the scroll position. */
+html:has(.preview-page) {
+  height: auto;
+  overflow: auto;
+}
+
+.preview-page .preview-frame > * {
+  width: 100%;
+}
+
+html:has(.preview-page) :is(body, #root) {
+  height: auto;
+  overflow: visible;
+}
+
 body {
   margin: 0;
   background: var(--background);
