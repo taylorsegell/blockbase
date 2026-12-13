@@ -36,6 +36,14 @@ export function ThemeProvider({
     applyThemeToDocument(theme);
   }, [theme]);
 
+  useEffect(() => {
+    const syncTheme = (event: StorageEvent) => {
+      if (event.key === THEME_STORAGE_KEY) setThemeState(event.newValue || defaultTheme);
+    };
+    window.addEventListener('storage', syncTheme);
+    return () => window.removeEventListener('storage', syncTheme);
+  }, [defaultTheme]);
+
   const setTheme = useCallback((next: string) => {
     window.localStorage.setItem(THEME_STORAGE_KEY, next);
     setThemeState(next);
