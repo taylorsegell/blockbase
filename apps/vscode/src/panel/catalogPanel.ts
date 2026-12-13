@@ -18,6 +18,12 @@ export function ideTheme(): IdeTheme {
   return kind === vscode.ColorThemeKind.Light || kind === vscode.ColorThemeKind.HighContrastLight ? "light" : "dark";
 }
 
+/** Extension -> webview message: the IDE switched between light and dark; the webview relays it to the page. */
+export interface ThemeMessage {
+  type: "blockbase:theme";
+  theme: IdeTheme;
+}
+
 /** Webview -> extension message: the catalog frame failed to load or never loaded. */
 export const FRAME_ERROR_TYPE = "blockbase:frame-error";
 
@@ -120,7 +126,14 @@ export class CatalogPanel implements vscode.Disposable {
       portMapping: [{ webviewPort: port, extensionHostPort: port }],
     });
     panel.webview.onDidReceiveMessage((message: unknown) => this.onMessage(message));
+    // Later IDE theme changes reach the page without a reload; the page applies them without saving.
+    const themeSubscription = vscode.window.onDidChangeActiveColorTheme(() => {
+      if (this.panel !== panel || this.view !== "frame") return;
+      const message: ThemeMessage = { type: "blockbase:theme", theme: ideTheme() };
+      void panel.webview.postMessage(message);
+    });
     panel.onDidDispose(() => {
+      themeSubscription.dispose();
       if (this.panel === panel) {
         this.panel = undefined;
         this.port = undefined;

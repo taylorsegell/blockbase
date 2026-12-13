@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { postMessage } from "./vscode";
-import { relayHandoff, watchFrameLoad } from "./relay";
+import { relayHandoff, relayTheme, watchFrameLoad } from "./relay";
 
 /** Initial catalog URL, written by the extension into `#root[data-src]`. */
 function initialSrc(): string | undefined {
@@ -37,6 +37,9 @@ export function App() {
       if (event.source === el.contentWindow) return;
       const next = src ? nextSrc(src, event.data) : undefined;
       if (next) el.src = next;
+      // An IDE theme change from the extension: forward a fresh copy to the catalog origin only.
+      const theme = src ? relayTheme(event, src, el.contentWindow) : undefined;
+      if (theme) el.contentWindow?.postMessage(theme.message, theme.targetOrigin);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);

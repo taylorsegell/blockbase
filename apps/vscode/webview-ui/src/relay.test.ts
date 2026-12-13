@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FRAME_LOAD_TIMEOUT_MS, relayHandoff, watchFrameLoad } from "./relay";
+import { FRAME_LOAD_TIMEOUT_MS, relayHandoff, relayTheme, watchFrameLoad } from "./relay";
 
 type Listener = () => void;
 
@@ -111,5 +111,44 @@ describe("relayHandoff", () => {
     expect(withId("a".repeat(201))).toBeUndefined();
     expect(withId("a\n[x](command:foo)")).toBeUndefined();
     expect(withId(5)).toBeUndefined();
+  });
+});
+
+describe("relayTheme", () => {
+  const src = "http://127.0.0.1:5000/?embedded=1&host=vscode&theme=dark#home";
+  const frameWindow = { name: "catalog frame" };
+  const extension = { name: "webview host" };
+
+  it("accepts the strict theme message from the extension and targets the catalog origin", () => {
+    const data = { type: "blockbase:theme", theme: "light" };
+    const relayed = relayTheme({ source: extension, data }, src, frameWindow);
+    expect(relayed).toEqual({ message: { type: "blockbase:theme", theme: "light" }, targetOrigin: "http://127.0.0.1:5000" });
+    expect(relayed?.message).not.toBe(data);
+    expect(relayed?.targetOrigin).not.toBe("*");
+    expect(relayTheme({ source: null, data: { type: "blockbase:theme", theme: "dark" } }, src, frameWindow)?.message.theme).toBe("dark");
+  });
+
+  it("builds a fresh object that drops any extra key", () => {
+    const relayed = relayTheme({ source: extension, data: { type: "blockbase:theme", theme: "dark", token: "x" } }, src, frameWindow);
+    expect(relayed?.message).toEqual({ type: "blockbase:theme", theme: "dark" });
+  });
+
+  it("rejects a wrong type, a missing or invalid theme, and non-objects", () => {
+    for (const data of [
+      { type: "blockbase:navigate", theme: "light" },
+      { type: "blockbase:theme" },
+      { type: "blockbase:theme", theme: "purple" },
+      null, "blockbase:theme", 3, ["blockbase:theme", "light"],
+    ]) {
+      expect(relayTheme({ source: extension, data }, src, frameWindow)).toBeUndefined();
+    }
+  });
+
+  it("rejects a message that the catalog frame itself posted", () => {
+    expect(relayTheme({ source: frameWindow, data: { type: "blockbase:theme", theme: "light" } }, src, frameWindow)).toBeUndefined();
+  });
+
+  it("rejects an unparseable frame address", () => {
+    expect(relayTheme({ source: extension, data: { type: "blockbase:theme", theme: "light" } }, "not a url", frameWindow)).toBeUndefined();
   });
 });

@@ -108,6 +108,22 @@ describe("CatalogPanel", () => {
     ]);
   });
 
+  it("relays one theme message per IDE theme change and drops the listener when the panel closes", async () => {
+    const p = panel();
+    await p.show();
+    const last = mock.lastPanel();
+    expect(mock.colorThemeListenerCount()).toBe(1);
+    mock.fireColorThemeChange(mock.ColorThemeKind.Light);
+    expect(last.posted).toEqual([{ type: "blockbase:theme", theme: "light" }]);
+    mock.fireColorThemeChange(mock.ColorThemeKind.HighContrast);
+    expect(last.posted.at(-1)).toEqual({ type: "blockbase:theme", theme: "dark" });
+    expect(last.posted).toHaveLength(2);
+    last.close();
+    expect(mock.colorThemeListenerCount()).toBe(0);
+    mock.fireColorThemeChange(mock.ColorThemeKind.Light);
+    expect(last.posted).toHaveLength(2);
+  });
+
   it("keeps focus where it is when asked to preserve it, and takes focus otherwise", async () => {
     const p = panel();
     await p.show({ blockId: "b1" }, { preserveFocus: true });

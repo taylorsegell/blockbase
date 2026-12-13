@@ -88,3 +88,34 @@ export function relayHandoff(
   if (typeof componentId !== "string" || !HANDOFF_ID_PATTERN.test(componentId)) return undefined;
   return { type: COPY_HANDOFF_TYPE, componentId };
 }
+
+/** Extension -> webview -> page: the IDE's light/dark choice changed. */
+export const THEME_MESSAGE_TYPE = "blockbase:theme";
+
+export interface ThemeMessage {
+  type: "blockbase:theme";
+  theme: "light" | "dark";
+}
+
+/**
+ * Returns the theme message to forward into the catalog frame and the frame origin to post it to,
+ * or undefined. Accepts only the extension's strict message; anything the catalog frame itself
+ * posts is rejected. The message is a new object and the target is the frame's origin, never "*".
+ */
+export function relayTheme(
+  event: { source: unknown; data: unknown },
+  src: string,
+  frameWindow: unknown,
+): { message: ThemeMessage; targetOrigin: string } | undefined {
+  if (frameWindow !== null && frameWindow !== undefined && event.source === frameWindow) return undefined;
+  if (typeof event.data !== "object" || event.data === null || Array.isArray(event.data)) return undefined;
+  const { type, theme } = event.data as { type?: unknown; theme?: unknown };
+  if (type !== THEME_MESSAGE_TYPE || (theme !== "light" && theme !== "dark")) return undefined;
+  let targetOrigin: string;
+  try {
+    targetOrigin = new URL(src).origin;
+  } catch {
+    return undefined;
+  }
+  return { message: { type: THEME_MESSAGE_TYPE, theme }, targetOrigin };
+}

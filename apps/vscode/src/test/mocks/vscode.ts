@@ -74,6 +74,9 @@ export class EventEmitter<T> {
   fire(e: T): void {
     for (const l of this.listeners) l(e);
   }
+  get listenerCount(): number {
+    return this.listeners.length;
+  }
   dispose(): void {
     this.listeners = [];
   }
@@ -137,6 +140,7 @@ export function reset(): void {
   registered.clipboard.length = 0;
   resetUi();
   window.activeColorTheme.kind = ColorThemeKind.Dark;
+  colorThemeEmitter.dispose();
   configValues.clear();
   env.remoteName = undefined;
   env.externalUris.clear();
@@ -267,8 +271,22 @@ export const workspace = {
   },
 };
 
+const colorThemeEmitter = new EventEmitter<{ kind: number }>();
+
+/** Sets `activeColorTheme.kind` (what `ideTheme()` reads), then fires the theme-change event. */
+export function fireColorThemeChange(kind: number): void {
+  window.activeColorTheme.kind = kind;
+  colorThemeEmitter.fire(window.activeColorTheme);
+}
+
+/** Number of live `onDidChangeActiveColorTheme` listeners. */
+export function colorThemeListenerCount(): number {
+  return colorThemeEmitter.listenerCount;
+}
+
 export const window = {
   activeColorTheme: { kind: ColorThemeKind.Dark },
+  onDidChangeActiveColorTheme: colorThemeEmitter.event,
   createTreeView(id: string) {
     registered.treeViews.push(id);
     return { dispose() {} };
