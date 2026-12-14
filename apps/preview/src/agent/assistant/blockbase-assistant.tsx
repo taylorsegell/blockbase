@@ -48,8 +48,8 @@ export interface BlockbaseAssistantProps {
   composerOptions?: ReactNode;
   disabled?: boolean;
   disabledReason?: string;
-  /** Shown in place of the composer text while no session is connected. */
-  connectAction?: ReactNode;
+  /** False while a held turn waits for the session; the notices carry the status instead. */
+  showGenerating?: boolean;
 }
 
 type MessageSlots = Pick<BlockbaseAssistantProps, 'messageExtras' | 'turnKeys' | 'partComponents'>;
@@ -90,7 +90,7 @@ export function BlockbaseAssistant({ runtime, ...props }: BlockbaseAssistantProp
 
 function BlockbaseChatLayout({
   mode, onModeChange, suggestions = [], context, statusLabel, threadTitle, history: historyProps, headerActions, notices,
-  accessory, panelView, messageExtras, turnKeys, partComponents, composerOptions, disabled, disabledReason, connectAction,
+  accessory, panelView, messageExtras, turnKeys, partComponents, composerOptions, disabled, disabledReason, showGenerating = true,
 }: Omit<BlockbaseAssistantProps, 'runtime'>) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = useId();
@@ -148,16 +148,14 @@ function BlockbaseChatLayout({
   const composer = (
     <ComposerPrimitive.Root className="ark-assistant__composer" onSubmit={openSidebarOnSend}>
       <label className="ark-assistant__sr" htmlFor={composerId}>Message the Blockbase agent</label>
-      {connectAction ? <div className="ark-assistant__connect">{connectAction}</div> : (
-        <ComposerPrimitive.Input asChild ref={input} id={composerId} placeholder={placeholder} submitMode="enter" disabled={disabled}>
-          <textarea rows={isMini ? 1 : 2} maxLength={16_384} />
-        </ComposerPrimitive.Input>
-      )}
+      <ComposerPrimitive.Input asChild ref={input} id={composerId} placeholder={placeholder} submitMode="enter" disabled={disabled}>
+        <textarea rows={isMini ? 1 : 2} maxLength={16_384} />
+      </ComposerPrimitive.Input>
       {canCancel ? (
         <ComposerPrimitive.Cancel className="ark-assistant__send" aria-label="Stop response" title="Stop response">
           <span className="ark-assistant__stop" aria-hidden="true" />
         </ComposerPrimitive.Cancel>
-      ) : connectAction ? null : disabled ? (
+      ) : disabled ? (
         <button type="button" className="ark-assistant__send" aria-label="Send message" title={placeholder} disabled>
           <span className="ark-assistant__arrow" aria-hidden="true" />
         </button>
@@ -219,7 +217,7 @@ function BlockbaseChatLayout({
                 historyButton.current?.focus();
               }} />}
             </div>
-            {notices && <div className="ark-assistant__notices">{notices}</div>}
+            <div className="ark-assistant__notices" aria-live="polite">{notices}</div>
           </>
         )}
 
@@ -243,7 +241,7 @@ function BlockbaseChatLayout({
                 <ThreadPrimitive.Messages components={messageComponents} />
               </MessageSlotsContext.Provider>
             )}
-            {sending && <p className="ark-assistant__waiting" role="status">Generating reply…</p>}
+            {sending && showGenerating && <p className="ark-assistant__waiting" role="status">Generating reply…</p>}
           </ThreadPrimitive.Viewport>
         )}
 

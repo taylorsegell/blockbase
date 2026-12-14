@@ -155,6 +155,7 @@
 }
 .ark-assistant__panel-view { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 1rem 1.25rem; }
 .ark-assistant__notices { display: grid; gap: .35rem; flex: none; padding: 0 1.25rem .5rem; font-size: .8rem; }
+.ark-assistant__notices:empty { padding: 0; }
 .ark-assistant__empty h2 { margin: .5rem 0; font-size: 1.6rem; font-weight: 500; line-height: 1.05; letter-spacing: -.045em; }
 .ark-assistant__empty p { margin: .75rem 0 1.25rem; color: var(--ark-muted); }
 .ark-assistant__empty button {
@@ -207,7 +208,6 @@
   background: var(--ark-raised);
 }
 .ark-assistant__composer:focus-within { border-color: var(--ark-orange); }
-.ark-assistant__connect { display: flex; flex: 1; align-items: center; min-width: 0; }
 .ark-assistant[data-layout="mini"] .ark-assistant__composer {
   align-items: center;
   min-height: 0;
@@ -401,8 +401,7 @@
   font-size: .82rem;
 }
 .ark-assistant .ark-preferences__button:hover:not(:disabled) { background: color-mix(in srgb, var(--ark-text) 8%, transparent); }
-.ark-assistant .ark-preferences__button[data-primary] { border-color: transparent; background: var(--ark-orange); color: var(--ark-ink); font-weight: 600; }
-.ark-assistant .ark-preferences__button[data-primary]:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, var(--ark-ink)); }
+.ark-assistant .ark-preferences__button[data-primary] { background: var(--ark-raised); font-weight: 600; }
 .ark-assistant .ark-preferences__button[data-danger] { border-color: color-mix(in srgb, var(--error) 55%, transparent); color: var(--error); }
 .ark-assistant .ark-preferences__button:disabled { cursor: default; opacity: .55; }
 .ark-preferences__list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }

@@ -59,7 +59,10 @@ textarea::placeholder { color: var(--muted); }
 button { cursor: pointer; padding: 5px 9px; border: 1px solid var(--line); background: var(--surface); }
 button:disabled { opacity: .55; cursor: default; }
 button:focus-visible, textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.primary { color: var(--accent-ink); background: var(--accent); border-color: transparent; font-weight: 600; }
+.primary { background: var(--raised); font-weight: 600; }
+.primary:hover:not(:disabled), .secondary:hover:not(:disabled) { background: color-mix(in oklab, var(--ink) 8%, var(--raised)); }
+.text-button { margin-inline-start: 6px; padding: 0; border: 0; background: transparent; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.text-button:hover { color: var(--muted); }
 .stop { color: var(--error); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

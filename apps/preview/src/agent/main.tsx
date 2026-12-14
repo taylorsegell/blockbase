@@ -11,6 +11,7 @@ import { ProjectContext } from './ProjectContext';
 import { Adaptation } from './Adaptation';
 import { agentLayoutMessage, type AgentLayoutMode, type CatalogAgentView } from '../lib/agent-dock.ts';
 import type { AgentTurnContext, PersistenceState, ThreadDestination, ThreadReference, ThreadSummary } from '@blockbase/mcp/agent-host';
+import { retryOnce } from './connect-retry.ts';
 import { canReviewTurn, persistenceNotice, referenceMarker, restoreTurns, type Outcome, type Turn } from './thread-restore.ts';
 import { mergeTool, turnQueue, turnsToMessages, type TurnQueue } from './assistant/turn-messages.ts';
 import { useAgentRuntime, type AgentRuntimeHost } from './assistant/agent-runtime';
@@ -21,7 +22,7 @@ import { saveAsPreferenceDraft, usedLabel } from './assistant/preference-message
 import './panel.css';
 
 type Bootstrap = { token: string; parentOrigin: string; adapterId: string; destinations: Array<{ id: string; label: string }> };
-type Pending = { key: string; id?: string; queue: TurnQueue<AgentEvent>; stopRequested?: boolean };
+type Pending = { key: string; id?: string; queue: TurnQueue<AgentEvent>; stopRequested?: boolean; resume?: () => void };
 type Connection = 'idle' | 'connecting' | 'connected' | 'disconnected';
 type Displayed = { key: string; seed: ThreadMessageLike[] };
 
@@ -29,7 +30,7 @@ const outcomeLabels: Record<Outcome, string> = {
   completed: 'Complete', cancelled: 'Stopped', failed: 'Turn failed', disconnected: 'Connection lost',
 };
 const connectionLabels: Record<Connection, string> = {
-  idle: 'Ready to connect', connecting: 'Connecting…', connected: 'Connected', disconnected: 'Disconnected',
+  idle: 'Ready', connecting: 'Connecting…', connected: 'Connected', disconnected: 'Disconnected',
 };
 const RESTORE_NOTICE = 'Earlier messages restored. The agent starts a fresh session.';
 const IN_USE_NOTICE = 'That thread is open elsewhere. Started a new thread.';
@@ -46,6 +47,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
   const [destinationId, setDestinationId] = useState('');
   const [attachment, setAttachment] = useState<ReviewedProject>();
   const [error, setError] = useState<string>();
+  const [awaitingRetry, setAwaitingRetry] = useState(false);
   const [activity, setActivity] = useState<'sending' | 'running' | 'stopping'>();
   const [mode, setMode] = useState<AgentLayoutMode>('mini');
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -169,26 +171,12 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     if (session) await close(session).catch(() => undefined);
   }
 
-  /** Connects to `threadId` (or a new thread) and shows its stored turns. A refused attach retries once without an id. */
-  async function openSession(threadId?: string): Promise<boolean> {
-    setConnection('connecting');
-    setError(undefined);
-    let session: AgentSession;
-    try {
-      session = await connect(config.token, config.adapterId, threadId);
-    } catch (reason) {
-      const code = errorCode(reason);
-      if (threadId && (code === 'thread_not_found' || code === 'thread_in_use')) {
-        setInUseNotice(code === 'thread_in_use');
-        return openSession(undefined);
-      }
-      setConnection('disconnected');
-      setError('Could not start the agent. Check that the adapter is installed and signed in, then reconnect.');
-      return false;
-    }
+  /** Shows `threadId`'s stored turns (or an empty new thread) without a session; the next send connects to it. */
+  async function showThread(threadId?: string) {
     let restored: Turn[] = [];
     let detail: Awaited<ReturnType<typeof getThread>> | undefined;
-    if (threadId && session.threadId === threadId) {
+    setError(undefined);
+    if (threadId) {
       try {
         detail = await getThread(config.token, threadId);
         restored = restoreTurns(detail.thread, detail.references);
@@ -196,17 +184,22 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         setError('Earlier messages could not be loaded. New messages still go to this thread.');
       }
     }
-    sessionRef.current = session;
-    const controller = new AbortController();
-    controllerRef.current = controller;
     setTurns(restored);
     setReferences(detail?.references ?? []);
     setDestinationStatus(detail?.destinations ?? []);
-    setDisplayed({ key: session.threadId ?? crypto.randomUUID(), seed: turnsToMessages(restored) });
+    setDisplayed({ key: threadId ?? crypto.randomUUID(), seed: turnsToMessages(restored) });
     setPreferenceDraft(undefined);
+    setCurrentThreadId(threadId);
+    setRestoredNotice(restored.length > 0);
+  }
+
+  /** Starts the live session for the displayed thread and its event watch. */
+  function attach(session: AgentSession) {
+    sessionRef.current = session;
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setCurrentThreadId(session.threadId);
     setPersistence(session.persistence);
-    setRestoredNotice(restored.length > 0);
     setConnection('connected');
     void watch(session, controller.signal, apply)
       .catch(() => undefined)
@@ -216,35 +209,62 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         finish('disconnected');
         setConnection('disconnected');
         setAttachment(undefined);
-        setError('The session ended. Reconnect to continue in a new session.');
+        setError('The session ended. Your next message starts a new session.');
         void close(session).catch(() => undefined);
       });
-    return true;
   }
 
-  async function establish() {
-    if (sessionRef.current || connectingRef.current) return;
+  /**
+   * Lazy connect for a held turn. A cold adapter gets one automatic retry; after that the turn waits for the
+   * notice's Retry (or Stop). A refused thread attach falls back to a new thread once.
+   */
+  async function connectForTurn(current: Pending, threadId: string | undefined) {
     connectingRef.current = true;
-    setThreadsLoading(true);
-    setInUseNotice(false);
     try {
-      const list = await refreshThreads();
-      setThreadsLoading(false);
-      await openSession(list?.threads[0]?.id);
+      while (!current.stopRequested) {
+        setConnection('connecting');
+        setError(undefined);
+        try {
+          const session = await retryOnce(() => connect(config.token, config.adapterId, threadId));
+          if (threadId && session.threadId !== threadId) setInUseNotice(true);
+          return session;
+        } catch (reason) {
+          const code = errorCode(reason);
+          if (threadId && (code === 'thread_not_found' || code === 'thread_in_use')) {
+            setInUseNotice(code === 'thread_in_use');
+            threadId = undefined;
+            continue;
+          }
+          setConnection('disconnected');
+          setError('Could not reach the agent.');
+          await new Promise<void>((resolve) => {
+            current.resume = resolve;
+            setAwaitingRetry(true);
+          });
+          setAwaitingRetry(false);
+          current.resume = undefined;
+        }
+      }
+      return undefined;
     } finally {
-      setThreadsLoading(false);
       connectingRef.current = false;
     }
   }
 
-  /** Select, New and delete-current: the live session changes first, then the transcript (C7b). */
+  // Thread routes use the startup bearer, so the list and the latest thread show before any session.
+  useEffect(() => {
+    setThreadsLoading(true);
+    void refreshThreads().then((list) => list?.threads[0] && showThread(list.threads[0].id)).finally(() => setThreadsLoading(false));
+  }, []);
+
+  /** Select, New and delete-current: any live session closes, then the transcript changes (C7b). */
   async function switchTo(threadId: string | undefined) {
     if (pendingRef.current || connectingRef.current) return;
     connectingRef.current = true;
     setInUseNotice(false);
     try {
       await closeLive();
-      await openSession(threadId);
+      await showThread(threadId);
     } finally {
       connectingRef.current = false;
     }
@@ -252,14 +272,14 @@ function AgentPanel({ config }: { config: Bootstrap }) {
 
   async function removeThread(threadId: string) {
     if (pendingRef.current || connectingRef.current) return;
-    if (threadId === currentThreadId && sessionRef.current) {
+    if (threadId === currentThreadId) {
       connectingRef.current = true;
       try {
         await closeLive();
         await deleteThread(config.token, threadId).catch((reason) => {
           if (errorCode(reason) !== 'thread_not_found') setError('Could not delete the thread. Try again.');
         });
-        await openSession(undefined);
+        await showThread(undefined);
       } finally {
         connectingRef.current = false;
       }
@@ -284,8 +304,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     setTurns((previous) => [...previous, { key, question, answer: '', tools: [] }]);
     setRestoredNotice(false);
     setInUseNotice(false);
-    const session = sessionRef.current;
-    if (!session || !question || pendingRef.current || !view?.context) {
+    if (!question || pendingRef.current || connectingRef.current || !view?.context) {
       patchTurn(key, (turn) => ({ ...turn, outcome: 'failed' }));
       return { turnKey: key };
     }
@@ -301,6 +320,14 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     pendingRef.current = current;
     setActivity('sending');
     setError(undefined);
+    // Lazy connect: the typed message stays as the pending user message while the session starts.
+    const session = sessionRef.current ?? await connectForTurn(current, currentThreadId);
+    if (pendingRef.current !== current) return { turnKey: key, events: current.queue };
+    if (!session) {
+      finish('cancelled');
+      return { turnKey: key, events: current.queue };
+    }
+    if (!sessionRef.current) attach(session);
     try {
       const { turnId } = await prompt(session, key, question, context);
       setAttachment((stored) => stored === attachment ? undefined : stored);
@@ -328,9 +355,11 @@ function AgentPanel({ config }: { config: Bootstrap }) {
   async function cancel(turnKey: string) {
     const current = pendingRef.current;
     const session = sessionRef.current;
-    if (!current || current.key !== turnKey || !session) return;
-    if (!current.id) {
+    if (!current || current.key !== turnKey) return;
+    if (!current.id || !session) {
+      // A held turn (still connecting or waiting for Retry) stops before it is ever submitted.
       current.stopRequested = true;
+      current.resume?.();
       return;
     }
     setActivity('stopping');
@@ -356,7 +385,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
   const canReview = !activity && !!last && canReviewTurn(last) && last.outcome === 'completed' && last.context?.view === 'block'
     && last.context.block.componentId === selection?.componentId && last.context.block.revisionId === selection?.revisionId
     && last.context.destinationId === destinationId && last.tools.some((tool) => tool.result?.kind === 'adaptation');
-  const canRetry = !!last?.outcome && last.outcome !== 'completed' && !!view?.context && !activity && connection === 'connected';
+  const canRetry = !!last?.outcome && last.outcome !== 'completed' && !!view?.context && !activity;
 
   const marker = useCallback((componentId: string, revisionId: string) => {
     const reference = references.find((entry) => entry.componentId === componentId && entry.revisionId === revisionId);
@@ -417,7 +446,13 @@ function AgentPanel({ config }: { config: Bootstrap }) {
 
   const notice = persistenceNotice(persistence);
   const notices: ReactNode[] = [
-    error ? <p key="error" className="error" role="alert">{error}</p> : null,
+    connection === 'connecting' ? <p key="connecting" className="notice">Connecting…</p> : null,
+    error ? (
+      <p key="error" className="error">
+        {error}
+        {awaitingRetry && <button type="button" className="text-button" onClick={() => pendingRef.current?.resume?.()}>Retry</button>}
+      </p>
+    ) : null,
     restoredNotice ? <p key="restored" className="notice" role="status">{RESTORE_NOTICE}</p> : null,
     inUseNotice ? <p key="in-use" className="notice" role="status">{IN_USE_NOTICE}</p> : null,
     notice ? <p key="persistence" className="notice" role="status">{notice}</p> : null,
@@ -435,7 +470,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     </>
   );
 
-  const composerOptions = connection === 'connected' ? (
+  const composerOptions = (
     <>
       {config.destinations.length > 0 && selection && (
         <label className="view-details">
@@ -456,13 +491,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         Include view details
       </label>
     </>
-  ) : undefined;
-
-  const connectAction = connection !== 'connected' ? (
-    <button className="primary connect" type="button" onClick={() => void establish()} disabled={connection === 'connecting'}>
-      {connection === 'connecting' ? 'Connecting…' : connection === 'disconnected' ? 'Reconnect' : 'Connect agent'}
-    </button>
-  ) : undefined;
+  );
 
   const disabledReason = view?.context === null ? 'Choose a block or return to Catalog.' : 'Waiting for catalog selection…';
   const threadTitle = threads.find(({ id }) => id === currentThreadId)?.title;
@@ -507,9 +536,9 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         turnKeys={turnKeys}
         partComponents={partComponents}
         composerOptions={composerOptions}
-        disabled={connection !== 'connected' || !view?.context}
-        disabledReason={connection !== 'connected' ? 'Connect the agent first.' : disabledReason}
-        connectAction={connectAction}
+        disabled={!view?.context}
+        disabledReason={disabledReason}
+        showGenerating={connection === 'connected'}
       />
       <div className="sr-only" role="status">{activity ? 'Agent turn in progress' : last?.outcome ? outcomeLabels[last.outcome] : ''}</div>
     </>
