@@ -1,0 +1,55 @@
+{
+  "description": "Shared D8 normalization cases for custom instructions, read by packages/mcp/test/agent-settings.test.mjs and apps/preview/test/settings-messages.test.mjs so the host and the panel stay in step.",
+  "cases": [
+    {
+      "name": "plain",
+      "input": "Use tabs.",
+      "normalized": "Use tabs."
+    },
+    {
+      "name": "CRLF becomes LF",
+      "input": "one\r\ntwo\r\n",
+      "normalized": "one\ntwo"
+    },
+    {
+      "name": "lone CR becomes LF",
+      "input": "one\rtwo",
+      "normalized": "one\ntwo"
+    },
+    {
+      "name": "blank lines and indentation kept",
+      "input": "rules:\n\n  - first\n\t- second",
+      "normalized": "rules:\n\n  - first\n\t- second"
+    },
+    {
+      "name": "leading and trailing whitespace trimmed",
+      "input": "  \n\tkeep me\n  ",
+      "normalized": "keep me"
+    },
+    {
+      "name": "control characters stripped",
+      "input": "a\u0000b\u0007c\u001bd\u007fe\u0085f",
+      "normalized": "abcdef"
+    },
+    {
+      "name": "format characters stripped",
+      "input": "zero\u200bwidth\u200d join\ufeff bom\u00adsoft\u202erl",
+      "normalized": "zerowidth join bomsoftrl"
+    },
+    {
+      "name": "line and paragraph separators stripped",
+      "input": "a\u2028b\u2029c",
+      "normalized": "abc"
+    },
+    {
+      "name": "only invisible characters is empty",
+      "input": "\u200b\u0000 \n",
+      "normalized": ""
+    },
+    {
+      "name": "emoji counts as two code units",
+      "input": "ok \ud83d\udc4d",
+      "normalized": "ok \ud83d\udc4d"
+    }
+  ]
+}

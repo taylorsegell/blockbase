@@ -1,13 +1,16 @@
 import type {
-  AgentContextRequest, AgentToolActivity, AgentTurnContext, PersistenceState, Preference, PreferenceState, StoredThread, ThreadDestination,
-  ThreadReference, ThreadSummary,
+  AgentContextRequest, AgentSettingsView, AgentToolActivity, AgentTurnContext, DiagnosticsView, KeyStatusView, PersistenceState, Preference,
+  PreferenceState, ProbeResult, StoredThread, ThreadDestination, ThreadReference, ThreadSummary,
 } from '@blockbase/mcp/agent-host';
 
 const SESSIONS = '/api/agent/v1/sessions';
 const THREADS = '/api/agent/v1/threads';
 const PREFERENCES = '/api/agent/v1/preferences';
+const SETTINGS = '/api/agent/v1/settings';
+const PROBE = '/api/agent/v1/probe';
+const DIAGNOSTICS = '/api/agent/v1/diagnostics';
 
-/** A failed request: `message` is the host's error code; `reason` is set for a preference rejection. */
+/** A failed request: `message` is the host's error code; `reason` is its fixed reason code when the host sends one. */
 export class RequestError extends Error {
   constructor(code: string, readonly reason?: string) { super(code); }
 }
@@ -85,6 +88,46 @@ export async function deletePreference(token: string, id: string) {
 
 export async function resetPreferences(token: string) {
   await request('', token, { method: 'DELETE' }, PREFERENCES);
+}
+
+/** Settings, key, probe and diagnostics routes use the startup bearer. The key is never returned. */
+export async function getSettings(token: string): Promise<AgentSettingsView> {
+  const response = await request('', token, {}, SETTINGS);
+  return response.json();
+}
+
+export async function patchSettings(token: string, patch: { model?: string | null; mode?: string | null; instructions?: string | null }): Promise<AgentSettingsView> {
+  const response = await request('', token, { method: 'PATCH', body: JSON.stringify(patch) }, SETTINGS);
+  return response.json();
+}
+
+export async function putKey(token: string, key: string): Promise<{ key: Pick<KeyStatusView, 'state' | 'last4'> }> {
+  const response = await request('/key', token, { method: 'PUT', body: JSON.stringify({ key }) }, SETTINGS);
+  return response.json();
+}
+
+export async function deleteKey(token: string) {
+  await request('/key', token, { method: 'DELETE' }, SETTINGS);
+}
+
+export async function resetSettings(token: string) {
+  await request('', token, { method: 'DELETE' }, SETTINGS);
+}
+
+export async function probe(token: string): Promise<ProbeResult> {
+  const response = await request('', token, { method: 'POST', body: '{}' }, PROBE);
+  return response.json();
+}
+
+export async function getDiagnostics(token: string): Promise<DiagnosticsView> {
+  const response = await request('', token, {}, DIAGNOSTICS);
+  return response.json();
+}
+
+/** Switches the model of an idle live session (session bearer). */
+export async function setSessionModel(session: AgentSession, modelId: string): Promise<{ model: { current: string } }> {
+  const response = await request(`/${session.sessionId}/model`, session.token, { method: 'POST', body: JSON.stringify({ modelId }) });
+  return response.json();
 }
 
 export async function prompt(session: AgentSession, clientTurnId: string, text: string, context: AgentContextRequest): Promise<{ turnId: string }> {

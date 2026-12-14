@@ -1,0 +1,31 @@
+/* The Settings view reuses the Design preferences buttons and counter; these rules cover what is new. */
+.ark-settings { display: grid; gap: 1rem; align-content: start; min-width: 0; }
+.ark-settings h2 { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
+.ark-settings h2:focus:not(:focus-visible) { outline: none; }
+.ark-settings h3 { margin: 0; font-size: .9rem; font-weight: 600; }
+.ark-settings h3 label { color: inherit; font-size: inherit; }
+.ark-settings__section { display: grid; gap: .45rem; min-width: 0; padding-top: .75rem; border-top: 1px solid var(--ark-border, color-mix(in srgb, var(--ark-text) 12%, transparent)); }
+.ark-settings__quiet, .ark-settings__alert, .ark-settings__review { margin: 0; color: var(--ark-muted); font-size: .82rem; overflow-wrap: anywhere; }
+.ark-settings__alert { color: var(--error); }
+.ark-settings__alert:empty { display: none; }
+.ark-settings__review { color: var(--ark-text); font-weight: 600; }
+.ark-settings__state { display: flex; align-items: center; gap: .4rem; margin: 0; font-size: .85rem; }
+.ark-settings__dot { inline-size: .5rem; block-size: .5rem; border-radius: 50%; background: var(--ark-muted); }
+.ark-settings__state[data-state="ready"] .ark-settings__dot { background: var(--ark-orange); }
+.ark-settings__state[data-state="failed"] .ark-settings__dot { background: var(--error); }
+.ark-settings__row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.ark-settings select, .ark-settings input[type="password"], .ark-settings textarea {
+  min-width: 0; padding: .4rem .55rem; border: 1px solid color-mix(in srgb, var(--ark-text) 18%, transparent); border-radius: .4rem;
+  background: var(--ark-raised); color: var(--ark-text); font: inherit; font-size: .85rem;
+}
+.ark-settings input[type="password"] { flex: 1 1 12rem; }
+.ark-settings textarea { inline-size: 100%; resize: vertical; tab-size: 2; white-space: pre-wrap; }
+.ark-settings select:focus-visible, .ark-settings input:focus-visible, .ark-settings textarea:focus-visible {
+  outline: none; border-color: var(--ark-orange); box-shadow: 0 0 0 1px var(--ark-orange);
+}
+.ark-settings__diagnostics { display: grid; gap: .4rem; font-size: .82rem; }
+.ark-settings__diagnostics summary { cursor: pointer; }
+.ark-settings__diagnostics pre, .ark-settings .ark-settings__diagnostics-text {
+  max-block-size: 16rem; margin: 0; padding: .5rem; overflow: auto; border-radius: .4rem;
+  background: color-mix(in srgb, var(--ark-text) 6%, transparent); font: .72rem/1.4 var(--ark-mono); white-space: pre-wrap; overflow-wrap: anywhere;
+}

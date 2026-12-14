@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -274,6 +275,78 @@ test('D6 design preferences round-trip through the panel origin and the built if
     const after = await contextTurn(panel, 'Make a card', { view: 'catalog' });
     assert.ok(!('preferences' in after.context));
     assert.ok(!after.reply.includes('Prefer outlined icons.'));
+  } finally {
+    await panel.preview.close();
+  }
+});
+
+// Settings through the isolated panel origin (PN1, PN2). The first PN1 case asserts the shipped off state;
+// the second sets the development override for this process only and saves a key.
+test('PN1 settings saved through the panel origin survive a preview restart; key saving ships off', { timeout: 30_000 }, async (t) => {
+  const vars = process.env;
+  const previous = vars.BLOCKBASE_AGENT_KEY_STORAGE;
+  delete vars.BLOCKBASE_AGENT_KEY_STORAGE;
+  t.after(() => { if (previous !== undefined) vars.BLOCKBASE_AGENT_KEY_STORAGE = previous; });
+  const { start } = await panelFixture(t);
+  const instructions = 'Project rules:\n\t- Read `/Users/someone/work/apps/preview` first.';
+  let panel = await start();
+  try {
+    const saved = await panel.call('/settings', panel.token, { method: 'PATCH', body: JSON.stringify({ model: 'fast', instructions }) });
+    assert.equal(saved.status, 200);
+    const refused = await panel.call('/settings/key', panel.token, { method: 'PUT', body: JSON.stringify({ key: 'abcdefghijkl' }) });
+    assert.equal(refused.status, 503);
+    assert.deepEqual(await refused.json(), { error: { code: 'key_storage_unavailable', reason: 'exposure_unverified' } });
+  } finally {
+    await panel.preview.close();
+  }
+  panel = await start();
+  try {
+    const view = await (await panel.call('/settings', panel.token)).json();
+    assert.deepEqual(view.settings, { model: 'fast', mode: null, instructions });
+    assert.equal(view.key.state, 'unavailable');
+    assert.equal(view.key.reason, 'exposure_unverified');
+  } finally {
+    await panel.preview.close();
+  }
+});
+
+test('PN1 with the development override, a key saved through the panel origin survives a restart as last four only, in a 0600 file', { timeout: 30_000, skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'POSIX modes' }, async (t) => {
+  const vars = process.env;
+  const previous = vars.BLOCKBASE_AGENT_KEY_STORAGE;
+  vars.BLOCKBASE_AGENT_KEY_STORAGE = '1';
+  t.after(() => { if (previous === undefined) delete vars.BLOCKBASE_AGENT_KEY_STORAGE; else vars.BLOCKBASE_AGENT_KEY_STORAGE = previous; });
+  const { start, threadState } = await panelFixture(t);
+  const key = `bb-marker-${randomBytes(12).toString('hex')}`;
+  let panel = await start();
+  try {
+    const saved = await panel.call('/settings/key', panel.token, { method: 'PUT', body: JSON.stringify({ key }) });
+    assert.equal(saved.status, 200);
+    const text = await saved.text();
+    assert(!text.includes(key.slice(-8)));
+    assert.deepEqual(JSON.parse(text), { key: { state: 'saved', last4: key.slice(-4) } });
+  } finally {
+    await panel.preview.close();
+  }
+  panel = await start();
+  try {
+    const view = await (await panel.call('/settings', panel.token)).text();
+    assert(!view.includes(key.slice(-8)), 'the settings body never holds the key');
+    assert.deepEqual(JSON.parse(view).key, { state: 'saved', last4: key.slice(-4), present: true, environment: JSON.parse(view).key.environment });
+    assert.equal(statSync(join(threadState, 'credentials.json')).mode & 0o777, 0o600);
+  } finally {
+    await panel.preview.close();
+  }
+});
+
+test('PN2 the built panel bundle names both header buttons and carries the settings view', { timeout: 30_000 }, async (t) => {
+  const { start } = await panelFixture(t);
+  const panel = await start();
+  try {
+    const [, bundle] = panel.html.match(/<script[^>]+src="([^"]+)"/);
+    const script = await (await fetch(new URL(bundle, panel.url))).text();
+    for (const marker of ['"Settings"', '"Design preferences"', 'Review before you share this.', 'Test connection', '/api/agent/v1/settings', 'new-password']) {
+      assert.ok(script.includes(marker), `the built iframe bundle lacks ${marker}`);
+    }
   } finally {
     await panel.preview.close();
   }

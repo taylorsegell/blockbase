@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
+import { readdir, realpath, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
@@ -7,9 +8,18 @@ import { prepareProjectAttachment, type ProjectAttachment } from './agent-projec
 import { basename, dirname, join, sep } from 'node:path';
 import { IndexError, inspectComponent } from '@blockbase/core';
 import { z } from 'zod';
-import { UnsupportedCapability, connectAgent, type AgentAdapter, type AgentEvent } from './agent-connection.js';
+import {
+  AgentSetupError, ModelUnavailable, PROBE_SETUP_TIMEOUT, UnsupportedCapability, buildAdapterEnv, classifyFailure, connectAgent,
+  type AgentAdapter, type AgentCapabilities, type AgentEvent, type ConnectOptions, type Reason,
+} from './agent-connection.js';
+import { buildDiagnostics, secretEnvironmentValues } from './agent-diagnostics.js';
+import { CREDENTIALS_FILE, createKeyStore, keyStorageFromEnvironment, type KeyStore } from './agent-key-store.js';
+import { ALLOWED_MODES, createSettingsStore, isAllowedMode, validateInstructionText, type AdapterSettings, type SettingsStore } from './agent-settings.js';
 import { AgentAdaptationError, applyAgentAdaptation, destinationSchema, prepareAgentAdaptation, resolveDestination, type AgentDestination } from './agent-adaptation.js';
-import { agentContextSchema, blockPinSchema, requireRevisionFiles, resolveAgentContext, type AgentTurnContext, type BlockPin } from './agent-turn-context.js';
+import {
+  agentContextSchema, agentInstructionsText, blockPinSchema, instructionsBoundary, requireRevisionFiles, resolveAgentContext,
+  type AgentTurnContext, type BlockPin,
+} from './agent-turn-context.js';
 import { READ_TOOLS, type AgentToolActivity } from './agent-tool-evidence.js';
 import {
   THREAD_LIMITS, createThreadStore, isThreadId, mergeToolActivity, resolveStateDir, workspaceId,
@@ -23,8 +33,39 @@ export type { AgentContextRequest, AgentTurnContext } from './agent-turn-context
 export type { AgentToolActivity } from './agent-tool-evidence.js';
 export type { PersistenceState, StoredThread, StoredTurn, ThreadDestination, ThreadReference, ThreadSummary } from './agent-store.js';
 export type { Preference, PreferenceRejection, PreferenceState, SelectedPreference } from './agent-preferences.js';
+export type { AgentCapabilities, Reason } from './agent-connection.js';
+export type { InstructionRejection } from './agent-settings.js';
+
+/** Key status as the browser sees it: never the key, at most its last four characters. */
+export type KeyStatusView = {
+  state: 'saved' | 'none' | 'unavailable';
+  last4?: string;
+  environment: boolean;
+  /** Additive: a key file exists on disk (true whenever a key is saved). */
+  present?: boolean;
+  reason?: 'platform_unsupported' | 'insecure_permissions' | 'persistence_off' | 'storage_unwritable' | 'exposure_unverified' | 'exposure_risk' | 'inside_repository';
+};
+export type ConnectionView = { state: 'unchecked' | 'ready' | 'failed' | 'busy'; reason?: Reason; signInChecked?: boolean; checkedAt?: string };
+export type AgentSettingsView = {
+  adapterId: string;
+  persistence: 'on' | 'off';
+  settings: { model: string | null; mode: string | null; instructions: string | null };
+  key: KeyStatusView;
+  capabilities: AgentCapabilities | null;
+  connection: ConnectionView;
+};
+export type ProbeResult = { ok: boolean; reason?: Reason; signInChecked: boolean; durationMs: number; capabilities?: AgentCapabilities; diagnostics: string };
+export type DiagnosticsView = { diagnostics: string | null; checkedAt: string | null };
+
+/**
+ * Whether setup can prove sign-in (probe A1). Adapter 0.107.0 answers `session/new` with no key and no
+ * sign-in, so a successful connect proves nothing about sign-in: `false` until the owner's probes show otherwise.
+ */
+export const SIGN_IN_CHECKED = false;
 
 const API = '/api/agent/v1/sessions';
+const SETTINGS_ROUTE = '/api/agent/v1/settings';
+const KEY_ROUTE = '/api/agent/v1/settings/key';
 const PREFERENCE_ROUTE = /^\/api\/agent\/v1\/preferences(?:\/([^/?#]+))?$/;
 const PREFERENCE_REASONS = new Set(['empty', 'too_long', 'invalid_characters', 'selection_state', 'secret_like', 'limit']);
 const MAX_SESSIONS = 4;
@@ -170,7 +211,8 @@ async function settledPath(path: string): Promise<string> {
 function storedTurn(turn: Turn, reason: TurnFinish['reason']): StoredTurn {
   let context: StoredContext | undefined;
   if (turn.context && !turn.syntheticContext) {
-    const { preferences: _notes, ...kept } = turn.context;
+    // Instructions are dropped too: they never reach a stored thread.
+    const { preferences: _notes, instructions: _instructions, ...kept } = turn.context;
     context = kept;
   }
   return {
@@ -200,6 +242,12 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
   let store: ThreadStore | undefined;
   // Design preferences live beside the threads and exist exactly when the thread store does.
   let preferences: PreferenceStore | undefined;
+  // Settings and instructions exist exactly when the thread store does (D5).
+  let settingsStore: SettingsStore | undefined;
+  let stateDirectory: string | undefined;
+  // The saved key (C3). The development override is read once, here, from the host's own environment (D13).
+  let keyStore: KeyStore | undefined;
+  const keyStorageEnabled = keyStorageFromEnvironment(process.env);
   if (persistence === 'on') {
     const location = resolveStateDir({ stateDir, env: process.env, platform: process.platform, home: homedir() });
     const settled = await settledPath(location.path);
@@ -208,8 +256,21 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
     if (!unsafe) {
       store = createThreadStore({ stateDir: location.path, workspaceId: workspaceId(cwd) });
       preferences = createPreferenceStore({ stateDir: location.path, workspaceId: workspaceId(cwd) });
+      settingsStore = createSettingsStore({ stateDir: location.path, workspaceId: workspaceId(cwd) });
+      stateDirectory = location.path;
+      keyStore = createKeyStore({ stateDir: location.path, adapterId: adapter.id, keyStorageEnabled });
+      await keyStore.sweep().catch(() => undefined);
     }
   }
+  // Every saved key value this process has read or written, for exact-match redaction in diagnostics.
+  const knownKeys = new Set<string>();
+  // The saved key of the latest start, so the diagnostics list `ANTHROPIC_API_KEY` among the names (never the value).
+  let keyInUse: string | undefined;
+  // In-memory only (D1): filled after every successful connect or probe; unknown after a restart.
+  let capabilityCache: AgentCapabilities | null = null;
+  let connection: ConnectionView = { state: 'unchecked' };
+  let lastDiagnostics: { diagnostics: string; checkedAt: string } | null = null;
+  let probing = false;
   const pendingWrites = new Set<Promise<void>>();
   // Thread ids held by a live session, a setup still connecting, or a delete in flight.
   const claimedThreads = new Map<string, Claim>();
@@ -264,6 +325,206 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
     else if (event.type !== 'turn.context' && event.type !== 'turn.finished') turn.tools = mergeToolActivity(turn.tools, event.payload);
   }
 
+  const settingsState = async (): Promise<'on' | 'off'> => settingsStore ? settingsStore.status() : 'off';
+
+  const keyFilePresent = () => Boolean(stateDirectory && existsSync(join(stateDirectory, CREDENTIALS_FILE)));
+
+  /** The key status for the browser: last four only, never the value. */
+  async function keyStatus(): Promise<KeyStatusView> {
+    const environment = Boolean(buildAdapterEnv(process.env, adapter.env, undefined).ANTHROPIC_API_KEY);
+    if (process.platform === 'win32') return { state: 'unavailable', reason: 'platform_unsupported', environment, present: keyFilePresent() };
+    if (!keyStore || await settingsState() === 'off') return { state: 'unavailable', reason: 'persistence_off', environment, present: keyFilePresent() };
+    return { ...(await keyStore.status()), environment };
+  }
+
+  /** Saved model and mode for the next adapter start; a read error means defaults. */
+  async function savedConnectOptions(): Promise<ConnectOptions> {
+    const saved: AdapterSettings = settingsStore ? await settingsStore.read(adapter.id).catch(() => ({})) : {};
+    const apiKey = await keyStore?.read().catch(() => undefined);
+    if (apiKey) knownKeys.add(apiKey);
+    keyInUse = apiKey;
+    return { ...(apiKey && { apiKey }), ...(saved.model && { modelId: saved.model }), ...(saved.mode && { modeId: saved.mode }) };
+  }
+
+  function capabilitySummary(capabilities: AgentCapabilities | null | undefined) {
+    if (!capabilities) return 'unknown';
+    const models = capabilities.models ? `${capabilities.models.options.length} models (current ${capabilities.models.current ?? 'unknown'})` : 'no model option';
+    return `${models}; modes: ${capabilities.modes.map(({ id }) => id).join(', ') || 'none offered'}`;
+  }
+
+  /** Builds and keeps the redacted diagnostics block for one attempt (real connect or probe). */
+  function recordDiagnostics(input: { outcome: 'ready' | 'failed'; reason?: Reason; stderr: string; apiKey?: string; protocolVersion?: number; adapterVersion?: string; capabilities?: AgentCapabilities | null }) {
+    const environment = buildAdapterEnv(process.env, adapter.env, input.apiKey ?? keyInUse);
+    const diagnostics = buildDiagnostics({
+      command: adapter.command, args: adapter.args ?? [], envNames: Object.keys(environment),
+      adapterVersion: input.adapterVersion, protocolVersion: input.protocolVersion, capabilities: capabilitySummary(input.capabilities),
+      reason: input.reason, outcome: input.outcome, stderr: input.stderr,
+    }, {
+      // The merged environment already holds the inherited ANTHROPIC_API_KEY; every secret-named value is removed.
+      secrets: [input.apiKey, ...knownKeys, ...Object.values(adapter.env ?? {}), ...secretEnvironmentValues(environment)],
+      home: homedir(), stateDir: stateDirectory, workspace: cwd,
+    });
+    lastDiagnostics = { diagnostics, checkedAt: new Date().toISOString() };
+    return diagnostics;
+  }
+
+  function failureOf(error: unknown) {
+    const reason = classifyFailure(error);
+    const stderr = error instanceof AgentSetupError || error instanceof UnsupportedCapability ? error.stderr : '';
+    return { reason, stderr };
+  }
+
+  async function settingsBody(): Promise<AgentSettingsView> {
+    const persistence = await settingsState();
+    const saved: AdapterSettings = settingsStore ? await settingsStore.read(adapter.id).catch(() => ({})) : {};
+    // With the store off the turn path sends no instructions, so the view and badge must not show any.
+    const instructions = settingsStore && persistence === 'on' ? await settingsStore.readInstructions().catch(() => null) : null;
+    return {
+      adapterId: adapter.id,
+      persistence,
+      settings: {
+        model: saved.model ?? null,
+        mode: saved.mode ?? null,
+        instructions,
+      },
+      key: await keyStatus(),
+      capabilities: capabilityCache,
+      connection: probing ? { state: 'busy' } : connection,
+    };
+  }
+
+  const nullable = (schema: z.ZodTypeAny) => schema.nullable().optional();
+  const patchSchema = z.object({
+    model: nullable(z.string().min(1).max(200)),
+    mode: nullable(z.string().min(1).max(64)),
+    instructions: nullable(z.string().max(32_768)),
+  }).strict().refine((body) => Object.keys(body).length > 0);
+
+  async function settingsRoute(req: IncomingMessage, res: ServerResponse, key: boolean) {
+    if (!authorized(req, token)) throw new HttpError(401, 'unauthorized');
+    const method = req.method ?? '';
+    if (key) {
+      if (method === 'PUT') {
+        const body = await readBody(req, z.object({ key: z.string().max(4096) }).strict()) as { key: string };
+        const status = await keyStatus();
+        if (!keyStore || (status.state === 'unavailable' && status.reason !== 'insecure_permissions')) {
+          throw new HttpError(503, 'key_storage_unavailable', { reason: status.reason ?? 'persistence_off' });
+        }
+        const result = await keyStore.save(body.key);
+        if (!result.ok && 'rejected' in result) throw new HttpError(422, 'key_rejected', { reason: result.rejected });
+        if (!result.ok) throw new HttpError(503, 'key_storage_unavailable', { reason: result.unavailable });
+        knownKeys.add(body.key.trim());
+        send(res, 200, { key: { state: 'saved', last4: result.last4 } });
+        return;
+      }
+      if (method === 'DELETE') {
+        // Only the store removes keys: it drops this adapter's entry (the file goes when empty) and checks the result.
+        if (keyStore) {
+          try {
+            await keyStore.remove();
+          } catch {
+            throw new HttpError(503, 'key_storage_unavailable', { reason: 'storage_unwritable' });
+          }
+        }
+        res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+        return;
+      }
+      throw new HttpError(404, 'unknown_route');
+    }
+    if (method === 'GET') {
+      send(res, 200, await settingsBody());
+      return;
+    }
+    if (method === 'PATCH') {
+      const body = await readBody(req, patchSchema) as { model?: string | null; mode?: string | null; instructions?: string | null };
+      if (!settingsStore || await settingsState() === 'off') throw new HttpError(503, 'persistence_off');
+      const rejected = (reason: string): never => { throw new HttpError(422, 'settings_rejected', { reason }); };
+      if (typeof body.model === 'string' && capabilityCache?.models && !capabilityCache.models.options.some(({ id }) => id === body.model)) rejected('unknown_model');
+      if (typeof body.mode === 'string' && (!isAllowedMode(body.mode) || (capabilityCache && !capabilityCache.modes.some(({ id }) => id === body.mode)))) rejected('mode_not_offered');
+      if (typeof body.instructions === 'string') {
+        const valid = validateInstructionText(body.instructions);
+        if (!valid.ok) rejected(valid.reason);
+      }
+      if (body.model !== undefined || body.mode !== undefined) {
+        const patch = {
+          ...(body.model !== undefined && { model: body.model }),
+          ...(body.mode !== undefined && { mode: body.mode as (typeof ALLOWED_MODES)[number] | null }),
+        };
+        const result = await settingsStore.update(adapter.id, patch);
+        if (!result.ok) throw new HttpError(503, 'persistence_off');
+      }
+      if (body.instructions !== undefined) {
+        const result = body.instructions === null ? await settingsStore.clearInstructions() : await settingsStore.saveInstructions(body.instructions);
+        if (!result.ok) {
+          if (result.reason === 'off') throw new HttpError(503, 'persistence_off');
+          rejected(result.reason);
+        }
+      }
+      send(res, 200, await settingsBody());
+      return;
+    }
+    if (method === 'DELETE') {
+      if (!settingsStore || await settingsState() === 'off') throw new HttpError(503, 'persistence_off');
+      const result = await settingsStore.reset(adapter.id);
+      if (!result.ok) throw new HttpError(503, 'persistence_off');
+      res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+      return;
+    }
+    throw new HttpError(404, 'unknown_route');
+  }
+
+  // Test connection (D10, D11): one transient slot, never a thread, always 200 with the outcome as data.
+  async function probeRoute(req: IncomingMessage, res: ServerResponse) {
+    if (!authorized(req, token)) throw new HttpError(401, 'unauthorized');
+    if (req.method !== 'POST') throw new HttpError(404, 'unknown_route');
+    if (req.headers['content-length'] !== '0' && (req.headers['content-length'] !== undefined || req.headers['transfer-encoding'] !== undefined)) {
+      await readBody(req, z.object({}).strict());
+    }
+    const started = Date.now();
+    const answer = (result: Omit<ProbeResult, 'durationMs' | 'signInChecked' | 'diagnostics'> & { signInChecked?: boolean; diagnostics?: string }) => {
+      if (res.destroyed) return;
+      send(res, 200, { signInChecked: false, diagnostics: '', ...result, durationMs: Date.now() - started } satisfies ProbeResult);
+    };
+    if (lifetime.signal.aborted) return answer({ ok: false, reason: 'host_closing' });
+    if (probing || [...sessions.values()].some((session) => session.active || session.preparing)) return answer({ ok: false, reason: 'busy' });
+    if (sessions.size + setups.size >= MAX_SESSIONS) return answer({ ok: false, reason: 'session_limit' });
+    probing = true;
+    let done!: () => void;
+    const slot = new Promise<void>((resolve) => { done = resolve; });
+    setups.add(slot);
+    const aborted = new AbortController();
+    const onClose = () => aborted.abort();
+    res.once('close', onClose);
+    try {
+      const options = { ...(await savedConnectOptions()), setupTimeoutMs: PROBE_SETUP_TIMEOUT };
+      let agent: Agent | undefined;
+      try {
+        agent = await connectAgent(adapter, cwd, catalog, () => undefined, () => undefined,
+          AbortSignal.any([lifetime.signal, aborted.signal]), resolved, options);
+      } catch (error) {
+        const { reason: classified, stderr } = failureOf(error);
+        const reason: Reason = lifetime.signal.aborted ? 'host_closing' : classified;
+        // A client that went away keeps the previous state and diagnostics; the answer is never read.
+        if (aborted.signal.aborted && !lifetime.signal.aborted) return answer({ ok: false, reason });
+        connection = { state: 'failed', reason, checkedAt: new Date().toISOString() };
+        return answer({ ok: false, reason, diagnostics: recordDiagnostics({ outcome: 'failed', reason, stderr }) });
+      }
+      const capabilities = agent.capabilities;
+      capabilityCache = capabilities;
+      const diagnostics = recordDiagnostics({
+        outcome: 'ready', stderr: agent.stderrTail(), protocolVersion: agent.protocolVersion, adapterVersion: agent.adapterVersion, capabilities,
+      });
+      await agent.stop(true);
+      connection = { state: 'ready', signInChecked: SIGN_IN_CHECKED, checkedAt: new Date().toISOString() };
+      return answer({ ok: true, signInChecked: SIGN_IN_CHECKED, ...(capabilities && { capabilities }), diagnostics });
+    } finally {
+      res.off('close', onClose);
+      setups.delete(slot);
+      probing = false;
+      done();
+    }
+  }
+
   async function createSession(req: IncomingMessage, res: ServerResponse) {
     const { adapterId, threadId: requested } = await readBody(req, z.object({ adapterId: z.string(), threadId: z.string().uuid().optional() }).strict());
     if (adapterId !== adapter.id) throw new HttpError(422, 'unsupported_capability');
@@ -283,6 +544,8 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
       // One response for unknown, foreign and persistence-off threads, so no other workspace's thread is revealed.
       if (requested && !(store && isThreadId(requested) && await store.has(requested))) throw new HttpError(404, 'thread_not_found');
       if (lifetime.signal.aborted || aborted.signal.aborted) throw new HttpError(503, 'host_closing');
+      // Saved model and mode are read at this moment; a change never touches a running session.
+      const options = await savedConnectOptions();
       try {
         const agent = await connectAgent(adapter, cwd, catalog, (event) => {
           const active = session?.active;
@@ -305,11 +568,16 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
             await settleWrites();
             release(current.threadId, current.claim);
           });
-        }, AbortSignal.any([lifetime.signal, aborted.signal]), resolved);
+        }, AbortSignal.any([lifetime.signal, aborted.signal]), resolved, options);
         if (lifetime.signal.aborted || aborted.signal.aborted || agent.disconnected()) {
           await agent.stop(false);
-          throw new HttpError(502, 'adapter_unavailable');
+          throw new HttpError(502, 'adapter_unavailable', { reason: 'unknown' });
         }
+        capabilityCache = agent.capabilities;
+        connection = { state: 'ready', signInChecked: SIGN_IN_CHECKED, checkedAt: new Date().toISOString() };
+        recordDiagnostics({
+          outcome: 'ready', stderr: agent.stderrTail(), protocolVersion: agent.protocolVersion, adapterVersion: agent.adapterVersion, capabilities: agent.capabilities,
+        });
         session = {
           id: randomUUID(), token: randomBytes(32).toString('base64url'), threadId, claim, agent, disconnected: false,
           events: [], subscribers: new Set(), turns: new Map(), seq: 0,
@@ -325,8 +593,15 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
         });
       } catch (error) {
         if (error instanceof HttpError) throw error;
-        if (error instanceof UnsupportedCapability) throw new HttpError(422, 'unsupported_capability');
-        throw new HttpError(502, 'adapter_unavailable');
+        // Adapter error text never reaches a response: only a fixed reason code (D12).
+        const { reason, stderr } = failureOf(error);
+        // A client abort is not an adapter failure: the previous state and diagnostics block stay.
+        if (!(aborted.signal.aborted && !lifetime.signal.aborted)) {
+          connection = { state: 'failed', reason, checkedAt: new Date().toISOString() };
+          recordDiagnostics({ outcome: 'failed', reason, stderr });
+        }
+        if (error instanceof UnsupportedCapability) throw new HttpError(422, 'unsupported_capability', { reason });
+        throw new HttpError(502, 'adapter_unavailable', { reason });
       }
     } finally {
       res.off('close', onClose);
@@ -465,6 +740,34 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
     if (threadMatch) return threadRoute(req, res, threadMatch[1]);
     const preferenceMatch = PREFERENCE_ROUTE.exec(path);
     if (preferenceMatch) return preferenceRoute(req, res, preferenceMatch[1]);
+    if (path === SETTINGS_ROUTE || path === KEY_ROUTE) return settingsRoute(req, res, path === KEY_ROUTE);
+    if (path === '/api/agent/v1/probe') return probeRoute(req, res);
+    if (path === '/api/agent/v1/diagnostics') {
+      if (!authorized(req, token)) throw new HttpError(401, 'unauthorized');
+      if (req.method !== 'GET') throw new HttpError(404, 'unknown_route');
+      send(res, 200, { diagnostics: lastDiagnostics?.diagnostics ?? null, checkedAt: lastDiagnostics?.checkedAt ?? null } satisfies DiagnosticsView);
+      return;
+    }
+    const modelRoute = /^\/api\/agent\/v1\/sessions\/([a-f0-9-]+)\/model$/.exec(path);
+    if (modelRoute && req.method === 'POST') {
+      const session = sessions.get(modelRoute[1]);
+      if (!session || !authorized(req, session.token)) throw new HttpError(401, 'unauthorized');
+      const { modelId } = await readBody(req, z.object({ modelId: z.string().min(1).max(200) }).strict());
+      if (session.disconnected) throw new HttpError(409, 'adapter_disconnected');
+      if (session.active || session.preparing) throw new HttpError(409, 'turn_in_progress');
+      // Held like the project-context route, so no turn can start during an in-flight switch.
+      session.preparing = true;
+      try {
+        const current = await session.agent.setModel(modelId);
+        send(res, 200, { model: { current } });
+      } catch (error) {
+        if (error instanceof ModelUnavailable) throw new HttpError(422, 'unsupported_capability');
+        throw new HttpError(502, 'adapter_unavailable');
+      } finally {
+        session.preparing = false;
+      }
+      return;
+    }
     const projectRoute = /^\/api\/agent\/v1\/sessions\/([a-f0-9-]+)\/project-context(?:\/([a-f0-9-]+))?$/.exec(path);
     if (projectRoute && (req.method === 'POST' || req.method === 'DELETE')) {
       const session = sessions.get(projectRoute[1]);
@@ -621,6 +924,18 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
           }
           verified.preferences = selected;
         }
+        // Instructions are read only while settings are on; the store re-validates them, and a read
+        // error sends none and never fails the turn.
+        const instructions = settingsStore && await settingsState() === 'on'
+          ? await settingsStore.readInstructions().catch(() => null)
+          : null;
+        if (instructions && validateInstructionText(instructions).ok) {
+          if (!verified) {
+            verified = { view: 'catalog' };
+            syntheticContext = true;
+          }
+          verified.instructions = instructions;
+        }
         if (session.disconnected) throw new HttpError(409, 'adapter_disconnected');
         await session.agent.prepareContext(verified);
         if (session.disconnected) throw new HttpError(409, 'adapter_disconnected');
@@ -643,8 +958,13 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
       session.active = turn;
       session.turns.set(clientTurnId, { id: turn.id, signature });
       send(res, 202, { turnId: turn.id });
-      if (verified) publish(session, turn, { type: 'turn.context', payload: verified });
-      void session.agent.prompt(text, verified).then(({ stopReason }) => {
+      if (verified) {
+        // The event never carries the instructions text (D9).
+        const { instructions: _instructions, ...visible } = verified;
+        publish(session, turn, { type: 'turn.context', payload: visible as AgentTurnContext });
+      }
+      const instructionsBlock = agentInstructionsText(verified, instructionsBoundary(verified?.instructions ?? ''));
+      void session.agent.prompt(text, verified, instructionsBlock).then(({ stopReason }) => {
         void finish(session, turn, { reason: stopReason === 'cancelled' ? 'cancelled' : 'completed', stopReason });
       }, () => {
         if (!session.disconnected && !session.agent.disconnected()) void finish(session, turn, { reason: 'failed' });

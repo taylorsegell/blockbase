@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ThreadMessageLike } from '@assistant-ui/react';
-import { SlidersHorizontal } from 'lucide-react';
+import { Settings2, SlidersHorizontal } from 'lucide-react';
 import {
-  clearProject, close, connect, createPreference, deletePreference, deleteThread, getThread, listPreferences, listThreads, prompt,
-  resetPreferences, stop, updatePreference, watch,
+  RequestError, clearProject, close, connect, createPreference, deleteKey, deletePreference, deleteThread, getDiagnostics, getSettings, getThread,
+  listPreferences, listThreads, patchSettings, probe, prompt, putKey, resetPreferences, resetSettings, setSessionModel, stop, updatePreference, watch,
   type AgentEvent, type AgentSession, type ReviewedProject,
 } from './session';
 import { ProjectContext } from './ProjectContext';
@@ -19,6 +19,8 @@ import { messageParts } from './assistant/message-parts';
 import { BlockbaseAssistant, type BlockbaseAssistantProps } from './assistant/blockbase-assistant';
 import { PreferencesView, type PreferenceApi } from './assistant/PreferencesView';
 import { saveAsPreferenceDraft, usedLabel } from './assistant/preference-messages.ts';
+import { SettingsView, type SettingsApi } from './assistant/SettingsView';
+import { MODEL_TEXT, connectFailureMessage } from './assistant/settings-messages.ts';
 import './panel.css';
 
 type Bootstrap = { token: string; parentOrigin: string; adapterId: string; destinations: Array<{ id: string; label: string }> };
@@ -63,6 +65,11 @@ function AgentPanel({ config }: { config: Bootstrap }) {
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [preferenceDraft, setPreferenceDraft] = useState<string>();
   const preferencesButton = useRef<HTMLButtonElement>(null);
+  // Settings and Design preferences share the panel view slot; at most one is open.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [instructionsOn, setInstructionsOn] = useState(false);
+  const [modelNotice, setModelNotice] = useState<string>();
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const sessionRef = useRef<AgentSession | undefined>(undefined);
   const pendingRef = useRef<Pending | undefined>(undefined);
   const connectingRef = useRef(false);
@@ -94,6 +101,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     // The mini bar has no transcript: the view closes and an unsaved draft is dropped.
     if (next === 'mini') {
       setPreferencesOpen(false);
+      setSettingsOpen(false);
       setPreferenceDraft(undefined);
     }
     document.documentElement.dataset.agentLayout = next;
@@ -236,7 +244,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
             continue;
           }
           setConnection('disconnected');
-          setError('Could not reach the agent.');
+          setError(connectFailureMessage(code, reason instanceof RequestError ? reason.reason : undefined));
           await new Promise<void>((resolve) => {
             current.resume = resolve;
             setAwaitingRetry(true);
@@ -300,6 +308,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     // Sending closes the preferences view so the answer is visible.
     setPreferencesOpen(false);
     setPreferenceDraft(undefined);
+    setSettingsOpen(false);
     const key = crypto.randomUUID();
     setTurns((previous) => [...previous, { key, question, answer: '', tools: [] }]);
     setRestoredNotice(false);
@@ -406,8 +415,43 @@ function AgentPanel({ config }: { config: Bootstrap }) {
   const openPreferences = useCallback((draft?: string) => {
     if (mode !== 'sidebar') changeMode('sidebar');
     setPreferenceDraft(draft);
+    setSettingsOpen(false);
     setPreferencesOpen(true);
   }, [mode, changeMode]);
+
+  const settingsApi = useMemo<SettingsApi>(() => ({
+    get: () => getSettings(config.token),
+    patch: (patch) => patchSettings(config.token, patch),
+    putKey: (key) => putKey(config.token, key),
+    deleteKey: () => deleteKey(config.token),
+    reset: () => resetSettings(config.token),
+    probe: () => probe(config.token),
+    diagnostics: () => getDiagnostics(config.token),
+  }), [config.token]);
+
+  // The badge reflects saved instructions from the first load, before Settings is ever opened.
+  useEffect(() => {
+    void getSettings(config.token).then((view) => setInstructionsOn(!!view.settings.instructions)).catch(() => undefined);
+  }, [config.token]);
+
+  const openSettings = useCallback(() => {
+    if (mode !== 'sidebar') changeMode('sidebar');
+    setPreferencesOpen(false);
+    setPreferenceDraft(undefined);
+    setModelNotice(undefined);
+    setSettingsOpen(true);
+  }, [mode, changeMode]);
+
+  /** A new default model also switches an idle live session; during a turn it applies to the next conversation. */
+  const switchLiveModel = useCallback((modelId: string) => {
+    const session = sessionRef.current;
+    if (!session) return;
+    if (pendingRef.current) {
+      setModelNotice(MODEL_TEXT.liveRefused);
+      return;
+    }
+    void setSessionModel(session, modelId).then(() => setModelNotice(undefined)).catch(() => setModelNotice(MODEL_TEXT.liveRefused));
+  }, []);
 
   const messageExtras = useCallback<NonNullable<BlockbaseAssistantProps['messageExtras']>>((turnKey, role) => {
     const turn = turnKey ? turnsByKey.get(turnKey) : undefined;
@@ -506,7 +550,10 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         mode={mode}
         onModeChange={changeMode}
         suggestions={['Find a pricing table', 'What does this block depend on?']}
-        statusLabel={<span className="connection" role="status" data-state={connection}><span className="indicator" aria-hidden="true" />{connectionLabels[connection]}</span>}
+        statusLabel={<>
+          <span className="connection" role="status" data-state={connection}><span className="indicator" aria-hidden="true" />{connectionLabels[connection]}</span>
+          {instructionsOn && <span className="connection instructions-badge">Instructions on</span>}
+        </>}
         context={selection ? <>Viewing {view.displayName ?? selection.componentId} · <Revision value={selection.revisionId} /></>
           : view?.context === null ? 'Selected block unavailable. Choose a block or return to Catalog.'
           : view ? 'No block selected' : 'Waiting for catalog selection…'}
@@ -519,13 +566,21 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         }}
         notices={notices.length ? notices : undefined}
         accessory={accessory}
-        headerActions={(
+        headerActions={(<>
+          <button type="button" ref={settingsButton} aria-label="Settings" title="Settings"
+            aria-pressed={settingsOpen} onClick={() => settingsOpen ? setSettingsOpen(false) : openSettings()}>
+            <Settings2 size={16} aria-hidden="true" />
+          </button>
           <button type="button" ref={preferencesButton} aria-label="Design preferences" title="Design preferences"
             aria-pressed={preferencesOpen} onClick={() => preferencesOpen ? setPreferencesOpen(false) : openPreferences()}>
             <SlidersHorizontal size={16} aria-hidden="true" />
           </button>
-        )}
-        panelView={preferencesOpen && mode === 'sidebar' ? (
+        </>)}
+        panelView={settingsOpen && mode === 'sidebar' ? (
+          <SettingsView api={settingsApi} busy={!!activity} returnFocus={settingsButton} modelNotice={modelNotice}
+            onModelChange={switchLiveModel} onChange={(view) => setInstructionsOn(!!view.settings.instructions)}
+            onClose={() => setSettingsOpen(false)} />
+        ) : preferencesOpen && mode === 'sidebar' ? (
           <PreferencesView api={preferenceApi} initialDraft={preferenceDraft} returnFocus={preferencesButton}
             onClose={() => {
               setPreferencesOpen(false);

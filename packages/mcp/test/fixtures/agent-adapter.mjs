@@ -1,8 +1,8 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 // Optional test switches; without them the fixture behaves exactly as before.
 // TEST_FAIL_ONCE_MARKER: the first launch finds no marker file, creates it and exits before replying to initialize.
@@ -13,6 +13,29 @@ if (failOnce && !existsSync(failOnce)) {
   process.exit(1);
 }
 const startupDelay = Number(process.env.TEST_STARTUP_DELAY_MS ?? 0);
+// Settings switches (all optional):
+// TEST_CONFIG_OPTIONS: JSON array returned as `configOptions` from session/new.
+// TEST_MODES: JSON array of mode ids returned as `modes.availableModes` from session/new.
+// TEST_CALL_LOG: file receiving one JSON line per set_config_option, set_mode, prompt and close.
+// TEST_ENV_DUMP: file receiving the variable names this process sees, whether ANTHROPIC_API_KEY equals
+//   TEST_ENV_MARKER, and whether the MCP SDK's default child environment (used for the scoped MCP child) carries it.
+// TEST_STDERR: text written to stderr at start. TEST_NEW_ERROR: JSON { code, message } returned by session/new.
+// TEST_HANG=initialize: never answer initialize. TEST_SET_CONFIG_FAIL: set_config_option returns an error. TEST_SET_MODE_FAIL: set_mode returns an error.
+// TEST_SET_CONFIG_DELAY_MS: wait this long before answering set_config_option.
+const vars = process.env;
+const configOptions = vars.TEST_CONFIG_OPTIONS ? JSON.parse(vars.TEST_CONFIG_OPTIONS) : undefined;
+const modeIds = vars.TEST_MODES ? JSON.parse(vars.TEST_MODES) : undefined;
+const log = (entry) => { if (vars.TEST_CALL_LOG) appendFileSync(vars.TEST_CALL_LOG, JSON.stringify(entry) + '\n'); };
+if (vars.TEST_STDERR) process.stderr.write(vars.TEST_STDERR + '\n');
+// TEST_STDERR_ECHO_KEY: write the received ANTHROPIC_API_KEY value to stderr (tests that diagnostics redact a saved key).
+if (vars.TEST_STDERR_ECHO_KEY) process.stderr.write(`adapter key in use: ${vars.ANTHROPIC_API_KEY}\n`);
+if (vars.TEST_ENV_DUMP) {
+  writeFileSync(vars.TEST_ENV_DUMP, JSON.stringify({
+    names: Object.keys(vars).sort(),
+    adapterHasMarker: Boolean(vars.TEST_ENV_MARKER) && vars.ANTHROPIC_API_KEY === vars.TEST_ENV_MARKER,
+    mcpChildHasKey: 'ANTHROPIC_API_KEY' in getDefaultEnvironment(),
+  }));
+}
 
 const sessionId = 'fixture-session';
 const input = createInterface({ input: process.stdin });
@@ -43,16 +66,39 @@ for await (const line of input) {
     continue;
   }
   if (method === 'initialize') {
+    if (vars.TEST_HANG === 'initialize') continue;
     if (startupDelay > 0) await delay(startupDelay);
     reply(id, { protocolVersion: Number(process.env.TEST_PROTOCOL ?? 1), agentCapabilities: { sessionCapabilities: { close: {} } } });
   }
   if (method === 'session/new') {
+    if (vars.TEST_NEW_ERROR) {
+      write({ id, error: JSON.parse(vars.TEST_NEW_ERROR) });
+      continue;
+    }
     const [{ command, args }] = params.mcpServers;
     catalog = new Client({ name: 'fixture', version: '1' });
     await catalog.connect(new StdioClientTransport({ command, args }));
-    reply(id, { sessionId });
+    reply(id, {
+      sessionId,
+      ...(configOptions && { configOptions }),
+      ...(modeIds && { modes: { currentModeId: modeIds[0], availableModes: modeIds.map((mode) => ({ id: mode, name: mode })) } }),
+    });
+  }
+  if (method === 'session/set_config_option') {
+    log({ method, configId: params.configId, value: params.value });
+    if (vars.TEST_SET_CONFIG_DELAY_MS) await delay(Number(vars.TEST_SET_CONFIG_DELAY_MS));
+    if (vars.TEST_SET_CONFIG_FAIL) write({ id, error: { code: -32603, message: 'refused' } });
+    else reply(id, { configOptions: (configOptions ?? []).map((option) => option.id === params.configId ? { ...option, currentValue: params.value } : option) });
+    continue;
+  }
+  if (method === 'session/set_mode') {
+    log({ method, modeId: params.modeId });
+    if (vars.TEST_SET_MODE_FAIL) write({ id, error: { code: -32603, message: 'mode refused' } });
+    else reply(id, {});
+    continue;
   }
   if (method === 'session/prompt') {
+    log({ method, parts: params.prompt.map((part) => part.text) });
     const { text } = params.prompt.at(-1);
     if (text === 'capture-project-context') {
       chunk(params.prompt[0].text.split('\n').at(-1));
@@ -138,7 +184,8 @@ for await (const line of input) {
     cancelled = undefined;
   }
   if (method === 'session/close') {
-    await catalog.close();
+    log({ method });
+    await catalog?.close();
     reply(id, {});
   }
 }
