@@ -55,7 +55,7 @@ test('dock D4 agentLayoutMessage round trips and has exactly two keys', () => {
 test('dock D5 mini is always the bar and the bar height covers the measured card', () => {
   for (const width of [0, 320, 899, 900, 1440, 4000]) assert.equal(dockPlacement('mini', width), 'bar');
   assert.ok(Number.isFinite(MINI_BAR_HEIGHT_REM));
-  assert.ok(MINI_BAR_HEIGHT_REM >= 11.4);
+  assert.ok(MINI_BAR_HEIGHT_REM >= 3.4 && MINI_BAR_HEIGHT_REM <= 4.5, 'one-row card plus inset, no dead zone');
 });
 
 test('dock D6 sidebar is a column at 900 px and wider, an overlay below', () => {

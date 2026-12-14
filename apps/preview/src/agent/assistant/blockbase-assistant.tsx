@@ -7,7 +7,7 @@ import {
 import type { AssistantRuntime } from '@assistant-ui/react';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
-import { ChevronDown, Folder, History, Minus, PanelRight } from 'lucide-react';
+import { History, Minus, PanelRight } from 'lucide-react';
 import { ConversationHistory, type ConversationHistoryProps } from './assistant-details';
 import { BlocksLogo } from './blocks-logo';
 import './blockbase-assistant.css';
@@ -89,7 +89,7 @@ export function BlockbaseAssistant({ runtime, ...props }: BlockbaseAssistantProp
 }
 
 function BlockbaseChatLayout({
-  mode, onModeChange, suggestions = [], context, statusLabel, threadTitle, history: historyProps, headerActions, notices,
+  mode, onModeChange, suggestions = [], context, statusLabel, history: historyProps, headerActions, notices,
   accessory, panelView, messageExtras, turnKeys, partComponents, composerOptions, disabled, disabledReason, showGenerating = true,
 }: Omit<BlockbaseAssistantProps, 'runtime'>) {
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -151,6 +151,12 @@ function BlockbaseChatLayout({
       <ComposerPrimitive.Input asChild ref={input} id={composerId} placeholder={placeholder} submitMode="enter" disabled={disabled}>
         <textarea rows={isMini ? 1 : 2} maxLength={16_384} />
       </ComposerPrimitive.Input>
+      {isMini && (
+        <button type="button" className="ark-assistant__expand" aria-label="Expand to sidebar" title="Expand to sidebar"
+          onClick={() => changeMode('sidebar')}>
+          <PanelRight size={16} aria-hidden="true" />
+        </button>
+      )}
       {canCancel ? (
         <ComposerPrimitive.Cancel className="ark-assistant__send" aria-label="Stop response" title="Stop response">
           <span className="ark-assistant__stop" aria-hidden="true" />
@@ -167,7 +173,6 @@ function BlockbaseChatLayout({
     </ComposerPrimitive.Root>
   );
 
-  const title = threadTitle || 'New thread';
   return (
     <div className="ark-assistant" data-layout={mode}>
       <ThreadPrimitive.Root className="ark-assistant__panel" role="region" aria-label="Blockbase agent"
@@ -178,20 +183,7 @@ function BlockbaseChatLayout({
           }
         }}>
         {!isMini && <div className="ark-assistant__sidebar-surface" ref={sidebarSurface} aria-hidden="true" />}
-        {isMini ? (
-          <header className="ark-assistant__mini-bar">
-            <button type="button" className="ark-assistant__mini-thread" title={`${title}: open threads`}
-              aria-label={`Threads: ${title}`} onClick={() => changeMode('sidebar', true)}>
-              <Folder size={15} aria-hidden="true" />
-              <span>{title}</span>
-              <ChevronDown size={12} aria-hidden="true" />
-            </button>
-            <button type="button" className="ark-assistant__expand" aria-label="Expand to sidebar" title="Expand to sidebar"
-              onClick={() => changeMode('sidebar')}>
-              <PanelRight size={16} aria-hidden="true" />
-            </button>
-          </header>
-        ) : (
+        {!isMini && (
           <>
             <header className="ark-assistant__bar">
               <div className="ark-assistant__brand">

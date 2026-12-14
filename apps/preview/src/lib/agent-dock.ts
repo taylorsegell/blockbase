@@ -21,11 +21,12 @@ export type AgentLayoutMessage = { type: typeof AGENT_LAYOUT_TYPE; mode: AgentLa
 export const SIDEBAR_COLUMN_MIN_WIDTH = 900;
 
 /**
- * Height of the mini bar's iframe in rem. Measured from the Arkitect Assistant mini card
- * (card about 7.6 rem, bottom inset 1.4, shadow 1.15, one status line 1.25: about 11.4), rounded up.
+ * Height of the mini bar's iframe in rem: the one-row card (about 2.3 rem) plus its .5 rem
+ * bottom inset and .5 rem of shadow room above, rounded up. Kept tight so the transparent iframe
+ * eats as few catalog clicks as possible.
  * The layout message carries no height, so the iframe's mini card must fit inside this.
  */
-export const MINI_BAR_HEIGHT_REM = 12;
+export const MINI_BAR_HEIGHT_REM = 3.5;
 
 export function agentLayoutMessage(mode: AgentLayoutMode): AgentLayoutMessage {
   return { type: AGENT_LAYOUT_TYPE, mode };
