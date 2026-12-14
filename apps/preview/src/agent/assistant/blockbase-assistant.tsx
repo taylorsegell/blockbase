@@ -9,6 +9,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, 
 import type { ComponentProps, ReactNode } from 'react';
 import { ChevronDown, Folder, History, Minus, PanelRight } from 'lucide-react';
 import { ConversationHistory, type ConversationHistoryProps } from './assistant-details';
+import { BlocksLogo } from './blocks-logo';
 import './blockbase-assistant.css';
 
 const modeEasing = 'cubic-bezier(0.16, 1, 0.3, 1)';
@@ -196,7 +197,7 @@ function BlockbaseChatLayout({
           <>
             <header className="ark-assistant__bar">
               <div className="ark-assistant__brand">
-                <span className="ark-assistant__mark" aria-hidden="true">✦</span>
+                <BlocksLogo className="ark-assistant__mark" />
                 <div>
                   <strong>Blockbase agent</strong>
                   {statusLabel && <small className="ark-assistant__status">{statusLabel}</small>}

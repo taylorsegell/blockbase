@@ -2,12 +2,12 @@
 .ark-assistant {
   --ark-ink: var(--accent-ink);
   --ark-panel: var(--surface);
-  --ark-raised: var(--surface);
+  --ark-raised: var(--raised);
   --ark-text: var(--ink);
   --ark-muted: var(--muted);
   --ark-border: var(--line);
   --ark-orange: var(--accent);
-  --ark-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --ark-sans: "Inter Variable", Inter, system-ui, sans-serif;
   --ark-mono: "IBM Plex Mono", ui-monospace, monospace;
   position: relative;
   isolation: isolate;
@@ -24,7 +24,7 @@
 .ark-assistant *, .ark-assistant *::before, .ark-assistant *::after { box-sizing: border-box; }
 .ark-assistant [hidden] { display: none !important; }
 .ark-assistant button { cursor: pointer; font: inherit; }
-.ark-assistant :is(button, textarea):focus-visible { outline: 2px solid var(--ark-orange); outline-offset: 2px; }
+.ark-assistant :is(button, textarea):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .ark-assistant__panel {
   display: flex;
   flex-direction: column;
@@ -58,8 +58,8 @@
   max-height: calc(100% - .75rem);
   border: 1px solid var(--ark-border);
   border-radius: 1.375rem;
-  background: var(--ark-raised);
-  box-shadow: 0 2px 6px #100b0826;
+  background: var(--ark-panel);
+  box-shadow: 0 2px 6px #0000001f;
 }
 
 /* Sidebar: the surface fills the iframe edge to edge; the host draws the column's left border. */
@@ -142,12 +142,8 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 2.05rem;
-  height: 2.05rem;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--ark-orange);
-  font-size: 1rem;
+  width: 28px;
+  height: 28px;
 }
 .ark-assistant__modes { display: flex; flex: none; gap: .18rem; }
 .ark-assistant__log {
@@ -350,7 +346,7 @@
 .ark-assistant__message-text .tools p { margin-block: 0; }
 
 /* Design preferences (Phase 3): the header toggle, the view that replaces the transcript, and the extras under a user message. */
-.ark-assistant :is(input, select):focus-visible { outline: 2px solid var(--ark-orange); outline-offset: 2px; }
+.ark-assistant :is(input, select):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .ark-assistant .ark-assistant__modes button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--ark-text) 12%, transparent);
   color: var(--ark-text);
@@ -438,4 +434,4 @@
 /* Inside the accessory region the panel's percentage caps resolve against a content-sized box and clip the
    Review project context button; the region itself is capped at 45vh and scrolls, so the inner caps are lifted here. */
 .ark-assistant__accessory > :is(.project-context, .adaptation) { max-height: none; }
-.ark-preferences h2:focus-visible { outline: 2px solid var(--ark-orange); outline-offset: 2px; border-radius: .25rem; }
+.ark-preferences h2:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: .25rem; }

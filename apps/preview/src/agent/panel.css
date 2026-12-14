@@ -1,21 +1,26 @@
 :root {
-  --ink: #e6e8ec;
-  --muted: #a2a7b2;
-  --surface: #22252a;
-  --line: #414650;
-  --accent: #e9ebee;
-  --accent-ink: #181a1e;
+  /* Values copied from apps/preview/src/index.css (dark theme), the source of truth; the iframe cannot read the page's variables. */
+  --ink: oklch(0.985 0 0);
+  --muted: oklch(0.708 0 0);
+  --surface: oklch(0.205 0 0);
+  --raised: oklch(0.269 0 0);
+  --line: oklch(1 0 0 / 10%);
+  --ring: oklch(0.556 0 0);
+  --accent: oklch(0.922 0 0);
+  --accent-ink: oklch(0.205 0 0);
   --good: #83c7a3;
   --error: #efa5a5;
-  font: 13px/1.45 system-ui, sans-serif;
+  font: 13px/1.45 "Inter Variable", Inter, system-ui, sans-serif;
 }
 :root[data-mode="light"] {
-  --ink: #25282e;
-  --muted: #5d6571;
-  --surface: #f0f1f3;
-  --line: #c9ced6;
-  --accent: #25282e;
-  --accent-ink: #fff;
+  --ink: oklch(0.145 0 0);
+  --muted: oklch(0.556 0 0);
+  --surface: oklch(0.985 0 0);
+  --raised: oklch(0.97 0 0);
+  --line: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --accent: oklch(0.205 0 0);
+  --accent-ink: oklch(0.985 0 0);
   --good: #247657;
   --error: #a32836;
 }
@@ -44,7 +49,7 @@ p, ul { margin: 0; }
 .tool-input span { color: var(--ink); }
 .tool-matches { display: grid; gap: 3px; list-style: none; padding: 0; }
 .tool-call a { color: var(--ink); text-underline-offset: 2px; }
-.tool-call a:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
+.tool-call a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .tool-error { color: var(--error); }
 .error { color: var(--error); font-size: 12px; }
 textarea, button { color: inherit; font: inherit; border-radius: 6px; }
@@ -53,7 +58,7 @@ textarea::placeholder { color: var(--muted); }
 .actions { display: flex; gap: 6px; justify-content: flex-end; }
 button { cursor: pointer; padding: 5px 9px; border: 1px solid var(--line); background: var(--surface); }
 button:disabled { opacity: .55; cursor: default; }
-button:focus-visible, textarea:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .primary { color: var(--accent-ink); background: var(--accent); border-color: transparent; font-weight: 600; }
 .stop { color: var(--error); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
