@@ -27,6 +27,18 @@ export const ADAPTER_KEY_NAME = 'ANTHROPIC_API_KEY';
 export const MODEL_SWITCH_ENABLED = true;
 /** Permission modes Blockbase may offer. `bypassPermissions` and `auto` are never offered. */
 export const OFFERED_MODES = ['default', 'acceptEdits', 'plan'] as const;
+/**
+ * Claude Agent SDK options forwarded by claude-agent-acp from `session/new` `_meta.claudeCode.options`.
+ * The session loads none of the user's, project's or local Claude settings (so no personal skills, hooks or
+ * MCP servers), no built-in tools (shell, files, web), and only the MCP servers passed in `mcpServers`.
+ * Sign-in is unaffected: the adapter still uses the user's existing Claude login. Adapters that do not
+ * read `_meta` ignore it; the requestPermission handler stays the second line of defence either way.
+ */
+export const SESSION_ISOLATION_META = Object.freeze({
+  claudeCode: Object.freeze({
+    options: Object.freeze({ settingSources: Object.freeze([]), tools: Object.freeze([]), strictMcpConfig: true }),
+  }),
+});
 
 export type Reason =
   | 'binary_missing' | 'timeout' | 'protocol_mismatch' | 'unsupported_capability'
@@ -308,6 +320,7 @@ export async function connectAgent(
         args: [fileURLToPath(new URL('./index.js', import.meta.url)), '--catalog-read-only', catalogRoot, selectionFile, ...(destinations.length ? [destinationsFile] : [])],
         env: [],
       }],
+      _meta: SESSION_ISOLATION_META,
     }, setup);
     providerSessionId = session.sessionId;
     canClose = info.agentCapabilities?.sessionCapabilities?.close != null;

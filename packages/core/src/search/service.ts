@@ -110,6 +110,17 @@ export async function searchComponents(catalogRoot: string, query: string, optio
   }
 }
 
+/** The exact number of components in the catalog index, independent of any query. */
+export async function countCatalogComponents(catalogRoot: string): Promise<number> {
+  const index = await openIndex({ catalogRoot });
+  try {
+    const row = index.db.prepare('SELECT COUNT(*) AS total FROM components').get() as { total?: number | bigint } | undefined;
+    return Number(row?.total ?? 0);
+  } finally {
+    index.close();
+  }
+}
+
 export async function inspectComponent(catalogRoot: string, input: string, revision?: string): Promise<ComponentInspection> {
   const index = await openIndex({ catalogRoot });
   try {

@@ -20,6 +20,7 @@ import {
 } from '@blockbase/contracts';
 import {
   AdaptationError,
+  countCatalogComponents,
   IndexError,
   inspectComponent,
   inspectProject,
@@ -30,7 +31,9 @@ import {
   sha256,
   validateAdaptation,
   ValidationError,
+  type SearchEvidence,
   type SearchResponse,
+  type SearchResult,
 } from '@blockbase/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -89,6 +92,7 @@ const validateAdaptationInputSchema = {
 
 export type McpServices = {
   searchComponents: typeof searchComponents;
+  countCatalogComponents: typeof countCatalogComponents;
   inspectComponent: typeof inspectComponent;
   inspectProject: typeof inspectProject;
   prepareComponentAdaptation: typeof prepareComponentAdaptation;
@@ -363,11 +367,33 @@ function scopedManifest(manifest: ComponentManifest): ComponentManifest {
   return { ...manifest, provenance: { ...manifest.provenance, locator: '<local source>' } };
 }
 
+/** Bounds for the compact evidence scoped search returns to an agent. */
+const SCOPED_EVIDENCE = { entries: 3, value: 80, terms: 5, term: 40 } as const;
+
+/**
+ * Scoped search results keep identity, score and compatibility but replace raw evidence with a compact
+ * summary: which field matched, the matched terms, and a short value. `sourceSymbols` values can run to
+ * thousands of characters per component, so they carry no value at all.
+ */
+type ScopedEvidence = Omit<SearchEvidence, 'value'> & { value?: string };
+type ScopedSearchResult = Omit<SearchResult, 'evidence'> & { evidence: ScopedEvidence[] };
+
+function scopedResult(result: SearchResult): ScopedSearchResult {
+  const evidence: ScopedEvidence[] = result.evidence.slice(0, SCOPED_EVIDENCE.entries).map(({ field, value, matchedTerms }) => {
+    const terms = matchedTerms.slice(0, SCOPED_EVIDENCE.terms).map((term) => term.slice(0, SCOPED_EVIDENCE.term));
+    if (field === 'sourceSymbols') return { field, matchedTerms: terms };
+    return { field, value: value.length > SCOPED_EVIDENCE.value ? `${value.slice(0, SCOPED_EVIDENCE.value - 1)}…` : value, matchedTerms: terms };
+  });
+  const { componentId, revisionId, displayName, namespace, slug, favorite, score, compatibility } = result;
+  return { componentId, revisionId, displayName, namespace, slug, favorite, score, compatibility, evidence };
+}
+
 class RevisionPinError extends Error {}
 
 function registerTools(server: McpServer, options: McpServerOptions): void {
   const services: McpServices = {
     searchComponents,
+    countCatalogComponents,
     inspectComponent,
     inspectProject,
     prepareComponentAdaptation,
@@ -410,7 +436,9 @@ function registerTools(server: McpServer, options: McpServerOptions): void {
   };
 
   server.registerTool('search_components', {
-    description: 'Search the versioned Blockbase component index.',
+    description: scoped
+      ? 'Search the versioned Blockbase component index. Each response includes catalogTotal, the exact number of components in the whole catalog, which is separate from the number of matching results.'
+      : 'Search the versioned Blockbase component index.',
     inputSchema: scoped ? scopedSearchInput : searchInputSchema,
   }, async (input: z.infer<z.ZodObject<typeof searchInputSchema>>) => {
     try {
@@ -420,7 +448,11 @@ function registerTools(server: McpServer, options: McpServerOptions): void {
         ...(input.filters?.confidence_margin !== undefined ? { confidenceMargin: input.filters.confidence_margin } : {}),
         ...(compatibilityFor(input.filters, project) ? { compatibility: compatibilityFor(input.filters, project) } : {}),
       });
-      return toolSuccess(scoped ? { ...result, recoveryActions: [] } : result);
+      if (!scoped) return toolSuccess(result);
+      const catalogTotal = await services.countCatalogComponents(catalogRoot());
+      const value = { ...result, results: result.results.map(scopedResult), catalogTotal, recoveryActions: [] };
+      // Compact text: indentation alone would add about a third to a 50-result response.
+      return { structuredContent: value, content: [{ type: 'text' as const, text: JSON.stringify(value) }] };
     } catch (error) {
       return failure(error);
     }

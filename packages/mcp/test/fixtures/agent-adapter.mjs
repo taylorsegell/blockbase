@@ -22,6 +22,7 @@ const startupDelay = Number(process.env.TEST_STARTUP_DELAY_MS ?? 0);
 // TEST_STDERR: text written to stderr at start. TEST_NEW_ERROR: JSON { code, message } returned by session/new.
 // TEST_HANG=initialize: never answer initialize. TEST_SET_CONFIG_FAIL: set_config_option returns an error. TEST_SET_MODE_FAIL: set_mode returns an error.
 // TEST_SET_CONFIG_DELAY_MS: wait this long before answering set_config_option.
+// TEST_NEW_DUMP: file receiving the session/new `_meta` and MCP server names as JSON.
 const vars = process.env;
 const configOptions = vars.TEST_CONFIG_OPTIONS ? JSON.parse(vars.TEST_CONFIG_OPTIONS) : undefined;
 const modeIds = vars.TEST_MODES ? JSON.parse(vars.TEST_MODES) : undefined;
@@ -75,6 +76,7 @@ for await (const line of input) {
       write({ id, error: JSON.parse(vars.TEST_NEW_ERROR) });
       continue;
     }
+    if (vars.TEST_NEW_DUMP) writeFileSync(vars.TEST_NEW_DUMP, JSON.stringify({ meta: params._meta ?? null, servers: params.mcpServers.map(({ name }) => name) }));
     const [{ command, args }] = params.mcpServers;
     catalog = new Client({ name: 'fixture', version: '1' });
     await catalog.connect(new StdioClientTransport({ command, args }));
