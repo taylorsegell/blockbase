@@ -32,6 +32,7 @@ const PLACEMENT_CLASS: Record<DockPlacement, string> = {
  * column (sidebar), or a full-screen overlay (sidebar on a narrow viewport). The iframe picks
  * the mode with a strict layout message; the host only changes classes, so the iframe never
  * moves in the DOM and never reloads. Only the Dismiss marker is persisted (never when embedded).
+ * Hidden when another app embeds the catalog: the panel's frame-ancestors policy blocks it there.
  */
 export function AgentDock({ view, dark }: { view: CatalogAgentView; dark: boolean }) {
   const [url, setUrl] = useState<string | null>();
@@ -53,10 +54,11 @@ export function AgentDock({ view, dark }: { view: CatalogAgentView; dark: boolea
   }
 
   useEffect(() => {
+    if (embedded) return;
     const controller = new AbortController();
     void discover(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     const query = window.matchMedia(`(min-width: ${SIDEBAR_COLUMN_MIN_WIDTH}px)`);
