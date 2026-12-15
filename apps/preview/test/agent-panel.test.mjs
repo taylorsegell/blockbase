@@ -351,3 +351,50 @@ test('PN2 the built panel bundle names both header buttons and carries the setti
     await panel.preview.close();
   }
 });
+
+test('the panel accepts each permitted catalog origin exactly and names only the matched one', { timeout: 30_000 }, async (t) => {
+  const directory = await mkdtemp(join(realpathSync(tmpdir()), 'blockbase-agent-panel-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const workspace = join(directory, 'workspace');
+  await mkdir(workspace);
+  const catalogRoot = join(directory, 'catalog');
+  const component = join(directory, 'AgentFixture.tsx');
+  await writeFile(component, "export function AgentFixture() { return <div>agent-panel-fixture-94</div>; }\n");
+  await importSource(component, { catalogRoot, displayName: 'AgentFixture' });
+  const args = [fileURLToPath(new URL('../../../packages/mcp/test/fixtures/agent-adapter.mjs', import.meta.url))];
+  const port = await freePort();
+  const preview = await startPreviewServer({
+    catalogRoot, port,
+    allowedHosts: ['Blocks.Local', '.wild.test', 'bad host', 'evil.test:1', 'a/b'],
+    agent: { workspace, adapter: { id: 'fixture', command: process.execPath, args }, stateDir: join(directory, 'state') },
+  });
+  t.after(() => preview.close());
+  const { url } = await (await fetch(new URL('/api/agent-panel', preview.url))).json();
+  const frame = (referer) => fetch(url, { headers: { 'Sec-Fetch-Dest': 'iframe', ...(referer ? { Referer: referer } : {}) } });
+
+  for (const origin of [`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://blocks.local:${port}`]) {
+    const response = await frame(`${origin}/`);
+    assert.equal(response.status, 200, origin);
+    assert.match(response.headers.get('content-security-policy'), new RegExp(`frame-ancestors ${origin.replaceAll('.', '\\.')}; `));
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const [, content] = (await response.text()).match(/<meta name="blockbase-agent" content="([^"]+)"/);
+    assert.equal(JSON.parse(content.replaceAll('&quot;', '"')).parentOrigin, origin);
+  }
+  for (const referer of [
+    `http://unknown.test:${port}/`, `http://blocks.local:${port + 1}/`, `https://blocks.local:${port}/`,
+    `http://blocks.local.evil.test:${port}/`, `http://sub.wild.test:${port}/`, `http://wild.test:${port}/`,
+    `http://evil.test:${port}/`, `http://evil.test:1/`, `http://blocks.local:${port}/x`, undefined,
+  ]) {
+    const response = await frame(referer);
+    assert.equal(response.status, 403, String(referer));
+    await response.body?.cancel();
+  }
+  const noDest = await fetch(url, { headers: { Referer: `http://localhost:${port}/` } });
+  assert.equal(noDest.status, 403);
+});
+
+test('catalogOrigins keeps exact hostnames only and drops the default port', async () => {
+  const { catalogOrigins } = await import('../dist/server/agent-panel.js');
+  assert.deepEqual(catalogOrigins(80, ['blocks.local', true, '.wild.test', 'x"; script-src *', 'h:9']), ['http://127.0.0.1', 'http://localhost', 'http://blocks.local']);
+  assert.deepEqual(catalogOrigins(47821, ['LOCALHOST']), ['http://127.0.0.1:47821', 'http://localhost:47821']);
+});

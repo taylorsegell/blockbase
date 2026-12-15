@@ -13,7 +13,7 @@ function escapeAttribute(value: string) {
 export async function startAgentPanel(
   catalogRoot: string,
   previewRoot: string,
-  getCatalogOrigin: () => string | undefined,
+  getCatalogOrigins: () => readonly string[],
   input?: PanelConfig,
 ) {
   const path = process.env.BLOCKBASE_AGENT_CONFIG;
@@ -31,8 +31,11 @@ export async function startAgentPanel(
     if (!req.url?.startsWith(PANEL)) return false;
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (req.url === PANEL) {
-      const parentOrigin = getCatalogOrigin();
-      if (!parentOrigin || req.headers['sec-fetch-dest'] !== 'iframe' || req.headers.referer !== `${parentOrigin}/`) {
+      // Only an exact Referer match counts, and the matched permitted origin (never the raw header)
+      // becomes parentOrigin and the single frame-ancestors value.
+      const referer = req.headers.referer;
+      const parentOrigin = getCatalogOrigins().find((origin) => referer === `${origin}/`);
+      if (!parentOrigin || req.headers['sec-fetch-dest'] !== 'iframe') {
         res.writeHead(403).end();
         return true;
       }
@@ -61,6 +64,30 @@ export async function startAgentPanel(
     stateDir: config.stateDir, persistence: config.persistence, catalogRoot,
   }, surface);
   return { url: host.url + PANEL, close: host.close };
+}
+
+/**
+ * The http origins the catalog page may be served from on `port`: 127.0.0.1, localhost and each
+ * configured allowed host. Entries that are not plain hostnames are skipped, including Vite's
+ * dot-prefixed subdomain wildcards and `true`, so the panel never widens beyond exact hosts.
+ */
+export function catalogOrigins(port: number, allowedHosts: readonly unknown[] = []) {
+  const origins = new Set<string>();
+  for (const entry of ['127.0.0.1', 'localhost', ...allowedHosts]) {
+    if (typeof entry !== 'string' || !entry || entry.startsWith('.')) continue;
+    let parsed: URL;
+    try {
+      parsed = new URL(`http://${entry}`);
+    } catch {
+      continue;
+    }
+    // A plain hostname round-trips unchanged apart from case; anything carrying a port, path,
+    // credentials or other syntax does not.
+    if (parsed.hostname !== entry.toLowerCase() || parsed.host !== parsed.hostname) continue;
+    parsed.port = String(port);
+    origins.add(parsed.origin);
+  }
+  return [...origins];
 }
 
 export function agentPanelDiscovery(getUrl: () => string | undefined): Plugin {

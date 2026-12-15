@@ -10,7 +10,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { createServer, searchForWorkspaceRoot, type InlineConfig } from 'vite';
 import { blockbaseCatalogPlugin } from './vite-plugin-blockbase-catalog.js';
 import { dumpSuspensePlugin } from './vite-plugin-dump-suspense.js';
-import { agentPanelDiscovery, startAgentPanel } from './agent-panel.js';
+import { agentPanelDiscovery, catalogOrigins, startAgentPanel } from './agent-panel.js';
 
 export type PreviewServerOptions = {
   catalogRoot: string;
@@ -189,7 +189,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
   const port = address?.port ?? options.port;
   url = `http://127.0.0.1:${port}/`;
   try {
-    agentPanel = await startAgentPanel(catalogRoot, previewRoot, () => new URL(url).origin, options.agent);
+    agentPanel = await startAgentPanel(catalogRoot, previewRoot, () => catalogOrigins(port, options.allowedHosts), options.agent);
   } catch (error) {
     await server.close();
     throw error;

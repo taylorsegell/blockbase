@@ -175,7 +175,7 @@ Run the deterministic terminal fixture with `node --test packages/mcp/test/agent
 
 ## Connect the catalog sidebar
 
-Set `BLOCKBASE_AGENT_CONFIG` to a JSON file containing the `workspace` and `adapter` fields from the example above, then launch `blockbase ui`. The host uses the catalog that the UI opened. Open the UI using its reported `127.0.0.1` URL. On an unconfigured catalog, the agent panel shows how to connect a host.
+Set `BLOCKBASE_AGENT_CONFIG` to a JSON file containing the `workspace` and `adapter` fields from the example above, then launch `blockbase ui`. The host uses the catalog that the UI opened. Open the UI at `127.0.0.1`, `localhost` or a host passed with `--allowed-host`, on the catalog's port. The panel loads only when the page's origin exactly matches one of those, and it trusts that matched origin alone as its parent. Dot-prefixed wildcard hosts are not accepted for the panel. On an unconfigured catalog, the agent panel shows how to connect a host.
 
 Enter a message and choose **Send**. The panel connects the agent on the first send; there is no Connect button. If that connection fails, the message is held with the specific reason, and **Retry** and **Stop** are offered. Settings stay editable meanwhile, and the **Settings** button opens the model, key, permission mode, instructions, **Test connection** and diagnostics. **Stop** cancels the turn while keeping its prompt, any partial answer, and earlier turns visible. **Retry message** sends the latest stopped or failed prompt again. Collapsing the column back to the mini bar keeps the conversation mounted.
 
