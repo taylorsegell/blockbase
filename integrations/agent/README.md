@@ -8,6 +8,7 @@ The files at this directory's root are the canonical agent integration source:
 - `agents/roles.json` defines triggers and display colors. The three Markdown files in `agents/` contain the shared instructions for capture, fit and read-only audit.
 - `references/commands/*.md` defines CLI syntax. Capture and Inbox consult `references/sources/index.md` and load only the matching source guide. Add a new format by documenting its distinctive markers in the index and its workflow in a sibling Markdown file.
 - `providers/*.yaml` declares the three provider package targets.
+- `hermes/` holds the manifest, MCP config, README, router skill, and Hermes Desktop page for the Hermes package.
 - `command-metadata.json` is generated from the live CLI registry and is not a
   second command authority.
 
@@ -50,6 +51,14 @@ blockbase agent install --provider codex --scope project --project <dir>
 `agent install` also runs `blockbase setup`, which creates the catalog and installs the catalog page login service; pass `--no-setup` to skip it.
 
 Before uninstalling the Claude Code plugin run `blockbase ui service uninstall`, because without a global `blockbase` the login service runs the CLI from the plugin data directory, which is deleted with the plugin.
+
+## Hermes package
+
+`generated/hermes` is a portable Agent Plugins v1 package, installed by Hermes itself rather than by `blockbase agent install`. Hermes serves a skill only the files in its own directory, so the generator copies each referenced file into that skill and rewrites the links. The MCP server and CLI versions come from `plugin.json`, so publish that version to npm before pinning a commit in the Hermes catalog.
+
+```sh
+hermes plugins validate integrations/agent/generated/hermes --install-deps
+```
 
 ## Claude Code runtime files
 

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "blockbase": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["--yes", "--package=@blockbase/mcp@0.3.2", "blockbase-mcp"],
+      "env": { "BLOCKBASE_HOME": "${BLOCKBASE_HOME}" }
+    }
+  }
+}
