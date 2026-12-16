@@ -7,14 +7,25 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   AGENT_BAR_CLEARANCE,
+  AGENT_BAR_MAX_WIDTH_REM,
   AGENT_DISMISSED_STORAGE_KEY,
+  AGENT_MINIMISED_STORAGE_KEY,
+  AGENT_POSITION_STORAGE_KEY,
   AGENT_LAYOUT_TYPE,
   MINI_BAR_HEIGHT_REM,
+  agentBarLeft,
   agentLayoutMessage,
+  agentPositionAt,
+  clampAgentPosition,
   dockPlacement,
   parseAgentLayoutMessage,
+  parseAgentPosition,
   readAgentDismissed,
+  readAgentMinimised,
+  readAgentPosition,
   writeAgentDismissed,
+  writeAgentMinimised,
+  writeAgentPosition,
 } from '../src/lib/agent-dock.ts';
 
 const moduleSource = () => readFile(new URL('../src/lib/agent-dock.ts', import.meta.url), 'utf8');
@@ -55,7 +66,7 @@ test('dock D4 agentLayoutMessage round trips and has exactly two keys', () => {
 test('dock D5 mini is always the bar and the bar height covers the measured card', () => {
   for (const width of [0, 320, 899, 900, 1440, 4000]) assert.equal(dockPlacement('mini', width), 'bar');
   assert.ok(Number.isFinite(MINI_BAR_HEIGHT_REM));
-  assert.ok(MINI_BAR_HEIGHT_REM >= 3.4 && MINI_BAR_HEIGHT_REM <= 4.5, 'one-row card plus inset, no dead zone');
+  assert.ok(MINI_BAR_HEIGHT_REM >= 2.75 && MINI_BAR_HEIGHT_REM <= 3.5, 'one-row card with 32 px controls, slim strip');
 });
 
 test('dock D6 sidebar is a column at 900 px and wider, an overlay below', () => {
@@ -123,8 +134,70 @@ test('dock D12 embedded pages neither read nor write the dismissal marker', () =
   assert.deepEqual(storage.writes, []);
 });
 
-test('dock D13 the bar clearance is derived from the bar height', () => {
-  assert.equal(AGENT_BAR_CLEARANCE, `${MINI_BAR_HEIGHT_REM + 1}rem`);
+test('dock D13 the reserved strip is exactly the bar height', () => {
+  assert.equal(AGENT_BAR_CLEARANCE, `${MINI_BAR_HEIGHT_REM}rem`);
+  assert.ok(AGENT_BAR_MAX_WIDTH_REM > 0 && AGENT_BAR_MAX_WIDTH_REM <= 24);
+});
+
+test('dock D14 stored positions parse strictly and clamp into 0..1', () => {
+  assert.equal(AGENT_POSITION_STORAGE_KEY, 'blocks-preview-agent-position');
+  for (const [raw, value] of [['0', 0], ['1', 1], ['0.5', 0.5], ['0.125', 0.125], ['1.0', 1]]) assert.equal(parseAgentPosition(raw), value, raw);
+  for (const raw of [null, undefined, '', ' 0.5', '1.5', '-0', '-0.2', '.5', '0.5px', 'NaN', 'Infinity', '1e-1', 0.5, '2']) {
+    assert.equal(parseAgentPosition(raw), undefined, String(raw));
+  }
+  assert.equal(clampAgentPosition(-3), 0);
+  assert.equal(clampAgentPosition(7), 1);
+  assert.equal(clampAgentPosition(0.4), 0.4);
+  assert.equal(clampAgentPosition(Number.NaN), 1);
+});
+
+test('dock D15 the bar stays inside its area at any position and width', () => {
+  assert.equal(agentBarLeft(0, 100, 800, 352), 100);
+  assert.equal(agentBarLeft(1, 100, 800, 352), 548);
+  assert.equal(agentBarLeft(9, 100, 800, 352), 548);
+  assert.equal(agentBarLeft(-1, 100, 800, 352), 100);
+  assert.equal(agentBarLeft(0.5, 0, 300, 400), 0, 'a bar wider than the area pins to its left edge');
+  assert.equal(agentPositionAt(548, 100, 800, 352), 1);
+  assert.equal(agentPositionAt(324, 100, 800, 352), 0.5);
+  assert.equal(agentPositionAt(-5000, 100, 800, 352), 0);
+  assert.equal(agentPositionAt(5000, 100, 800, 352), 1);
+  assert.equal(agentPositionAt(10, 0, 300, 300), 1, 'no travel keeps the default');
+});
+
+test('dock D16 position and minimised choice round trip through storage', () => {
+  assert.equal(AGENT_MINIMISED_STORAGE_KEY, 'blocks-preview-agent-minimised');
+  const storage = memoryStorage();
+  assert.equal(readAgentPosition(storage, false), 1, 'default is the right end');
+  writeAgentPosition(storage, false, 0.33333);
+  writeAgentPosition(storage, false, 4);
+  assert.deepEqual(storage.writes, [[AGENT_POSITION_STORAGE_KEY, '0.333'], [AGENT_POSITION_STORAGE_KEY, '1']]);
+  assert.equal(readAgentPosition(memoryStorage({ [AGENT_POSITION_STORAGE_KEY]: '0.25' }), false), 0.25);
+  assert.equal(readAgentPosition(memoryStorage({ [AGENT_POSITION_STORAGE_KEY]: 'left' }), false), 1);
+  assert.equal(readAgentMinimised(storage, false), false);
+  writeAgentMinimised(storage, false, true);
+  assert.equal(readAgentMinimised(storage, false), true);
+  writeAgentMinimised(storage, false, false);
+  assert.equal(readAgentMinimised(storage, false), false);
+  assert.equal(readAgentMinimised(memoryStorage({ [AGENT_MINIMISED_STORAGE_KEY]: 'yes' }), false), false);
+});
+
+test('dock D17 embedded pages neither read nor write the position or minimised choice', () => {
+  const storage = memoryStorage({ [AGENT_POSITION_STORAGE_KEY]: '0', [AGENT_MINIMISED_STORAGE_KEY]: '1' });
+  assert.equal(readAgentPosition(storage, true), 1);
+  assert.equal(readAgentMinimised(storage, true), false);
+  writeAgentPosition(storage, true, 0.5);
+  writeAgentMinimised(storage, true, true);
+  assert.deepEqual(storage.writes, []);
+});
+
+test('dock D18 blocked storage falls back to defaults and never throws', () => {
+  const throwing = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+  assert.equal(readAgentPosition(throwing, false), 1);
+  assert.equal(readAgentMinimised(throwing, false), false);
+  assert.doesNotThrow(() => writeAgentPosition(throwing, false, 0.2));
+  assert.doesNotThrow(() => writeAgentMinimised(throwing, false, true));
+  assert.equal(readAgentPosition(undefined, false), 1);
+  assert.equal(readAgentMinimised(undefined, false), false);
 });
 
 async function freePort() {

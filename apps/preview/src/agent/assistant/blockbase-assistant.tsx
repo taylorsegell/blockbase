@@ -144,7 +144,7 @@ function BlockbaseChatLayout({
     }
   }, [mode, historyOpen]);
 
-  const placeholder = disabled ? disabledReason ?? 'Agent unavailable' : 'Ask about this block or the catalog…';
+  const placeholder = disabled ? disabledReason ?? 'Agent unavailable' : isMini ? 'Ask the agent…' : 'Ask about this block or the catalog…';
   const composer = (
     <ComposerPrimitive.Root className="ark-assistant__composer" onSubmit={openSidebarOnSend}>
       <label className="ark-assistant__sr" htmlFor={composerId}>Message the Blockbase agent</label>

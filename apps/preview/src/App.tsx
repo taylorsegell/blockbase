@@ -4,6 +4,7 @@ import {
   ChevronsDownUp,
   LayoutDashboard,
   Library,
+  MessageSquare,
   Moon,
   PanelLeft,
   PanelLeftClose,
@@ -152,6 +153,9 @@ function tabClass(selected: boolean) {
   }`;
 }
 
+const SHOW_SIDEBAR_BUTTON_ID = 'preview-show-sidebar';
+const HIDE_SIDEBAR_BUTTON_ID = 'preview-hide-sidebar';
+
 export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -165,6 +169,12 @@ export function App() {
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [collectionDraft, setCollectionDraft] = useState('');
   const [removedCard, setRemovedCard] = useState<RemovedCollectionCard | null>(null);
+  const [restoreAgent, setRestoreAgent] = useState<() => void>();
+  const showAgentButton = useRef<HTMLButtonElement>(null);
+  // Set only when the user pressed Minimise, so focus lands on Show agent once it has rendered.
+  const focusShowAgent = useRef(false);
+  // Set only by the user's Hide/Show sidebar actions, so focus follows the toggle they pressed.
+  const sidebarFocusTarget = useRef<string | null>(null);
   const [editingMembership, setEditingMembership] = useState(false);
   const undoRemovalRef = useRef<HTMLButtonElement>(null);
   const { colorTheme, mode, setMode } = useTheme();
@@ -495,9 +505,41 @@ export function App() {
     });
   }
 
+  function toggleSidebar(open: boolean) {
+    sidebarFocusTarget.current = open ? HIDE_SIDEBAR_BUTTON_ID : SHOW_SIDEBAR_BUTTON_ID;
+    setSidebarOpen(open);
+  }
+
+  useEffect(() => {
+    if (!restoreAgent || !focusShowAgent.current) return;
+    focusShowAgent.current = false;
+    showAgentButton.current?.focus();
+  }, [restoreAgent]);
+
+  useEffect(() => {
+    const target = sidebarFocusTarget.current;
+    if (!target) return;
+    sidebarFocusTarget.current = null;
+    document.getElementById(target)?.focus();
+  }, [sidebarOpen]);
+
   const workspaceHeader = (
     <header className="shrink-0 border-b bg-background px-4 py-3 sm:px-8">
       <div className="flex min-h-8 flex-wrap items-center gap-3">
+        {!sidebarOpen && (
+          <button
+            id={SHOW_SIDEBAR_BUTTON_ID}
+            type="button"
+            onClick={() => toggleSidebar(true)}
+            aria-controls="preview-catalog"
+            aria-expanded="false"
+            aria-label="Show catalog sidebar"
+            title="Show sidebar"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:size-8"
+          >
+            <PanelLeft className="size-3.5" />
+          </button>
+        )}
         {!sidebarOpen && (
           <button
             type="button"
@@ -533,6 +575,18 @@ export function App() {
           </button>
         </nav>
         <div className="ml-auto flex items-center gap-2">
+          {restoreAgent ? (
+            <button
+              ref={showAgentButton}
+              type="button"
+              onClick={restoreAgent}
+              aria-label="Show agent"
+              title="Show agent"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <MessageSquare className="size-3.5" />
+            </button>
+          ) : null}
           <CommandPalette items={paletteItems} />
           <ThemeSwitcher />
           <button
@@ -728,23 +782,9 @@ export function App() {
               onSelect={collapseAll}
             />
           ) : null}
-          <SidebarItem icon={PanelLeftClose} title="Hide sidebar" onSelect={() => setSidebarOpen(false)} />
+          <SidebarItem id={HIDE_SIDEBAR_BUTTON_ID} icon={PanelLeftClose} title="Hide sidebar" onSelect={() => toggleSidebar(false)} />
         </SidebarFooter>
       </aside>
-      {sidebarOpen ? null : (
-        <button
-          type="button"
-          onClick={() => setSidebarOpen(true)}
-          aria-controls="preview-catalog"
-          aria-expanded="false"
-          aria-label="Show catalog sidebar"
-          title="Show sidebar"
-          className="preview-sidebar-toggle is-closed inline-flex size-8 items-center justify-center rounded-full border bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-        >
-          <PanelLeft className="size-3.5" />
-        </button>
-      )}
-
       <main className="flex min-w-0 flex-1 flex-col">
         {error ? (
           <p className="border-b px-8 py-2 text-xs text-rose-600 sm:px-10 dark:text-rose-400">
@@ -919,7 +959,7 @@ export function App() {
         ) : null}
       </main>
       {removedCard ? (
-        <div className="fixed inset-x-4 bottom-4 z-50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md sm:left-auto sm:max-w-md">
+        <div className="preview-toast fixed inset-x-4 z-50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md sm:left-auto sm:max-w-md">
           <span role="status" className="min-w-0 break-words">
             {removedCard.restoreError === 'reorder'
               ? `Restored ${removedCard.name}. Its position could not be restored.`
@@ -956,7 +996,10 @@ export function App() {
           opener={lightbox.opener}
         />
       ) : null}
-      <AgentDock view={agentView} dark={dark} />
+      <AgentDock view={agentView} dark={dark} onRestoreChange={(restore, focus) => {
+          focusShowAgent.current = focus;
+          setRestoreAgent(() => restore);
+        }} />
     </div>
   );
 }

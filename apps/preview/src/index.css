@@ -145,29 +145,14 @@ html.dark:not([data-theme]),
   border-right: 1px solid var(--border);
 }
 
-/* While the agent mini bar is shown (AgentDock sets the variable), keep the page's last rows scrollable clear of it. */
-:root[data-agent-bar] .preview-shell > main > .overflow-auto {
+/* While the agent mini bar is shown (AgentDock sets the variable), main keeps a slim strip at its bottom for it, so previews end above the bar. */
+:root[data-agent-bar] .preview-shell > main {
   padding-bottom: var(--agent-bar-clearance);
 }
 
-/* The centered bar reaches the 17.5 rem sidebar only below 2 x (17.5 + 18) rem = 1136 px. */
-@media (max-width: 1136px) {
-  :root[data-agent-bar] .preview-sidebar {
-    padding-bottom: var(--agent-bar-clearance);
-  }
-}
-
-.preview-sidebar-toggle {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  z-index: 20;
-  transform: translate(50%, -50%);
-}
-
-.preview-sidebar-toggle.is-closed {
-  right: auto;
-  left: 0;
+/* Toasts sit above the agent strip, never on the bar. */
+.preview-toast {
+  bottom: calc(var(--agent-bar-clearance, 0rem) + 1rem);
 }
 
 /* The active block marks its spot on the folder's guide line. */
@@ -919,25 +904,6 @@ body {
     max-height: 45dvh;
     border-right: 0;
     border-bottom: 1px solid var(--border);
-  }
-
-  .preview-sidebar-toggle {
-    top: auto;
-    right: auto;
-    bottom: 0;
-    left: 50%;
-    transform: translate(-50%, 50%);
-  }
-
-  /* Closed by default on phones: float in the corner instead of over the header tabs. */
-  .preview-sidebar-toggle.is-closed {
-    position: fixed;
-    top: auto;
-    bottom: 1rem;
-    left: 1rem;
-    width: 44px;
-    height: 44px;
-    transform: none;
   }
 
   .preview-shell > main {

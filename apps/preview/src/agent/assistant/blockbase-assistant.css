@@ -34,14 +34,14 @@
   background: var(--ark-panel);
 }
 
-/* Mini: the dock gives the iframe a transparent 3.5 rem box (MINI_BAR_HEIGHT_REM); the one-row card pins to its bottom. */
+/* Mini: the dock gives the iframe a transparent 3 rem box (MINI_BAR_HEIGHT_REM); the one-row card pins to its bottom. */
 :root[data-agent-layout="mini"],
 :root[data-agent-layout="mini"] body,
 :root[data-agent-layout="mini"] #root { background: transparent; }
 .ark-assistant[data-layout="mini"] {
-  --ark-mini-card-rem: 2.4;
-  --ark-mini-gutter-rem: .5;
-  --ark-mini-shadow-rem: .5;
+  --ark-mini-card-rem: 2.55;
+  --ark-mini-gutter-rem: .25;
+  --ark-mini-shadow-rem: .2;
   height: 100%;
   min-height: 0;
   overflow: visible;
@@ -50,16 +50,16 @@
 }
 .ark-assistant[data-layout="mini"] .ark-assistant__panel {
   position: absolute;
-  left: .75rem;
-  right: .75rem;
+  left: .25rem;
+  right: .25rem;
   top: auto;
-  bottom: .5rem;
+  bottom: .25rem;
   height: auto;
-  max-height: calc(100% - .75rem);
+  max-height: calc(100% - .45rem);
   border: 1px solid var(--ark-border);
   border-radius: 1.375rem;
   background: var(--ark-panel);
-  box-shadow: 0 2px 6px #0000001f;
+  box-shadow: 0 1px 4px #0000001f;
 }
 
 /* Sidebar: the surface fills the iframe edge to edge; the host draws the column's left border. */
@@ -189,7 +189,7 @@
   align-items: center;
   min-height: 0;
   gap: .25rem;
-  padding: .3rem .35rem .3rem .75rem;
+  padding: .2rem .25rem .2rem .75rem;
   border: 0;
   border-radius: 1.375rem;
   background: transparent;
@@ -201,6 +201,8 @@
   font-size: .93rem;
 }
 .ark-assistant[data-layout="mini"] .ark-assistant__send { width: 2rem; height: 2rem; }
+/* A long disabled reason stays on the bar's one row. */
+.ark-assistant[data-layout="mini"] .ark-assistant__composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ark-assistant__composer textarea {
   flex: 1;
   min-width: 0;

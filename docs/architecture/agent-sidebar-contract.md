@@ -185,7 +185,7 @@ Run `pnpm --filter @blockbase/preview test` for the deterministic browser-facing
 
 ### Where the agent UI lives
 
-The agent opens as a mini bar fixed at the bottom of the catalog page and expands into a right-hand column. Both are rendered by the isolated agent iframe on the host's own loopback origin, which is the only origin that holds the startup bearer. The catalog page positions the iframe and learns only which of the two modes it is in, through the agent layout message defined in [apps/preview/src/lib/agent-dock.ts](../../apps/preview/src/lib/agent-dock.ts). That message carries only the mode and never a credential.
+The agent opens as a slim mini bar, about 22 rem wide at most, in a strip the catalog reserves at the bottom of its main area, so previews end above it and it never covers the catalog sidebar. It starts at the bottom right; a host-drawn grip moves it along the strip by pointer or arrow keys, and a host-drawn button minimises it until **Show agent** in the workspace header restores it. The position and the minimised choice are kept in local storage (never when embedded), and minimising releases the strip. The bar expands into a right-hand column, and the iframe stays mounted through every one of these changes. Both are rendered by the isolated agent iframe on the host's own loopback origin, which is the only origin that holds the startup bearer. The catalog page positions the iframe and learns only which of the two modes it is in, through the agent layout message defined in [apps/preview/src/lib/agent-dock.ts](../../apps/preview/src/lib/agent-dock.ts). That message carries only the mode and never a credential.
 
 ## Review project context
 

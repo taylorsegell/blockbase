@@ -112,6 +112,7 @@ function Reveal({ open, children, guide }: { open: boolean; children: ReactNode;
 }
 
 export function SidebarItem({
+  id,
   icon: ItemIcon,
   title,
   badge,
@@ -127,9 +128,11 @@ export function SidebarItem({
   active?: boolean;
   disabled?: boolean;
   onSelect: () => void;
+  id?: string;
 }) {
   return (
     <button
+      id={id}
       type="button"
       disabled={disabled}
       aria-current={active ? 'page' : undefined}

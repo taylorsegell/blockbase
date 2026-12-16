@@ -21,12 +21,12 @@ export type AgentLayoutMessage = { type: typeof AGENT_LAYOUT_TYPE; mode: AgentLa
 export const SIDEBAR_COLUMN_MIN_WIDTH = 900;
 
 /**
- * Height of the mini bar's iframe in rem: the one-row card (about 2.3 rem) plus its .5 rem
- * bottom inset and .5 rem of shadow room above, rounded up. Kept tight so the transparent iframe
- * eats as few catalog clicks as possible.
- * The layout message carries no height, so the iframe's mini card must fit inside this.
+ * Height of the mini bar's iframe in rem, which is also the strip the page reserves for it:
+ * the one-row card (about 2.5 rem with its 32 px controls) plus a .25 rem gutter below and
+ * .2 rem of shadow room above, rounded up. The layout message carries no height, so the
+ * iframe's mini card must fit inside this.
  */
-export const MINI_BAR_HEIGHT_REM = 3.5;
+export const MINI_BAR_HEIGHT_REM = 3;
 
 export function agentLayoutMessage(mode: AgentLayoutMode): AgentLayoutMessage {
   return { type: AGENT_LAYOUT_TYPE, mode };
@@ -72,5 +72,80 @@ export function writeAgentDismissed(storage: DismissalStorage | undefined, embed
   }
 }
 
-/** Bottom space the page keeps clear while the mini bar is shown (bar height plus its 1 rem inset). */
-export const AGENT_BAR_CLEARANCE = `${MINI_BAR_HEIGHT_REM + 1}rem`;
+/** Bottom strip `main` reserves while the mini bar is shown. The bar sits inside it, so no inset is added. */
+export const AGENT_BAR_CLEARANCE = `${MINI_BAR_HEIGHT_REM}rem`;
+
+/** Widest the mini bar gets, in rem, including the host-drawn grip and minimise button. */
+export const AGENT_BAR_MAX_WIDTH_REM = 22;
+
+/** localStorage key for the bar's position along the strip: a fraction from `0` (left) to `1` (right). */
+export const AGENT_POSITION_STORAGE_KEY = 'blocks-preview-agent-position';
+
+/** localStorage key for "the user minimised the agent bar". Holds `'1'` (minimised) or `'0'`. */
+export const AGENT_MINIMISED_STORAGE_KEY = 'blocks-preview-agent-minimised';
+
+/** The default position: the right end of the strip. */
+export const AGENT_DEFAULT_POSITION = 1;
+
+/** Clamps any number into 0..1; anything non-finite becomes the default (right). */
+export function clampAgentPosition(value: number): number {
+  if (!Number.isFinite(value)) return AGENT_DEFAULT_POSITION;
+  return Math.min(1, Math.max(0, value));
+}
+
+/** Strictly parses a stored position: a plain decimal between 0 and 1, else undefined. */
+export function parseAgentPosition(raw: unknown): number | undefined {
+  if (typeof raw !== 'string' || !/^(?:0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/.test(raw)) return undefined;
+  return Number(raw);
+}
+
+/** The stored position, or the default when absent, malformed, embedded or blocked. */
+export function readAgentPosition(storage: DismissalStorage | undefined, embedded: boolean): number {
+  if (embedded || !storage) return AGENT_DEFAULT_POSITION;
+  try {
+    return parseAgentPosition(storage.getItem(AGENT_POSITION_STORAGE_KEY)) ?? AGENT_DEFAULT_POSITION;
+  } catch {
+    return AGENT_DEFAULT_POSITION;
+  }
+}
+
+/** Stores the clamped position rounded to three places. Never writes in embedded mode; blocked storage is ignored. */
+export function writeAgentPosition(storage: DismissalStorage | undefined, embedded: boolean, value: number): void {
+  if (embedded || !storage) return;
+  try {
+    storage.setItem(AGENT_POSITION_STORAGE_KEY, String(Math.round(clampAgentPosition(value) * 1000) / 1000));
+  } catch {
+    // Storage blocked: the position stays in memory for this page.
+  }
+}
+
+/** True only when the `'1'` marker is stored. Embedded pages and blocked storage read as shown. */
+export function readAgentMinimised(storage: DismissalStorage | undefined, embedded: boolean): boolean {
+  if (embedded || !storage) return false;
+  try {
+    return storage.getItem(AGENT_MINIMISED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Stores `'1'` or `'0'`. Never writes in embedded mode; blocked storage is ignored. */
+export function writeAgentMinimised(storage: DismissalStorage | undefined, embedded: boolean, minimised: boolean): void {
+  if (embedded || !storage) return;
+  try {
+    storage.setItem(AGENT_MINIMISED_STORAGE_KEY, minimised ? '1' : '0');
+  } catch {
+    // Storage blocked: the choice stays in memory for this page.
+  }
+}
+
+/** Left edge (px) of a bar `barWidth` wide at `position` along an area; never outside the area. */
+export function agentBarLeft(position: number, areaLeft: number, areaWidth: number, barWidth: number): number {
+  return areaLeft + clampAgentPosition(position) * Math.max(0, areaWidth - barWidth);
+}
+
+/** The position (0..1) that puts the bar's left edge at `left`, clamped to the area. */
+export function agentPositionAt(left: number, areaLeft: number, areaWidth: number, barWidth: number): number {
+  const travel = areaWidth - barWidth;
+  return travel > 0 ? clampAgentPosition((left - areaLeft) / travel) : AGENT_DEFAULT_POSITION;
+}
