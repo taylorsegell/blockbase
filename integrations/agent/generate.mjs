@@ -16,6 +16,9 @@ const claudeRuntimeFiles = { 'bin/blockbase': 0o755, 'hooks/session-start.sh': 0
 const providers = ['claude-code', 'codex', 'cursor'];
 const focusedSkills = ['blockbase-capture', 'blockbase-inbox', 'blockbase-find-and-fit', 'blockbase-organize', 'blockbase-audit'];
 
+// Hermes loads a portable Agent Plugins v1 package, not an `agent install` target, so it has no provider descriptor.
+const hermesFiles = ['plugin.json', 'mcp.json', 'README.md', 'desktop/plugin.js'];
+
 const argumentHints = {
   'catalog.migrate': '--catalog <legacy-root> --target <catalog-root> (--dry-run|--apply|--resume <report>) [--baseline <path>] [--out <report>] [--json]',
   import: '[--catalog <path>] [--manifest <path>] [--entry-point <path>] [--namespace <name>] [--slug <slug>] [--name <display-name>] [--from 21st] [--demo <file>] [--source-type <type>] [--source-url <url>] [--license <license>] [--author <name>] [--tag <tag>]... [--json]',
@@ -210,6 +213,71 @@ async function expectedFiles() {
       const agent = renderAgent(descriptor.provider, role, config, body);
       files.set(`${output}/agents/${agent.filename}`, agent.content);
     }
+  }
+  for (const [path, content] of await hermesPackage(inputs)) files.set(`generated/hermes/${path}`, content);
+  return files;
+}
+
+/**
+ * Hermes serves a skill only the files inside its own directory, so the shared `../../references/`
+ * links cannot resolve there. Flatten them to `references/<name>` and adapt the host-specific lines.
+ */
+function flattenReferences(text) {
+  return text
+    .replaceAll(/(?:\.\.\/)*(?:references\/)?sources\/index\.md/g, 'references/source-index.md')
+    .replaceAll(/(?:\.\.\/)*references\/(?:commands|sources)\//g, 'references/');
+}
+
+function renderHermesSkill(skill, source) {
+  const shared = /^Resolve relative paths from the installed skill directory[^\n]*$/m;
+  if (!shared.test(source)) throw new Error(`Skill '${skill}' no longer has the shared path instructions the Hermes package replaces.`);
+  const text = flattenReferences(source
+    .replace(shared, `Open each reference named below with \`skill_view\`, for example \`skill_view(name="blockbase:${skill}", file_path="references/<file>.md")\`. References define the CLI syntax. Run \`blockbase\` commands in the terminal. If \`blockbase\` is missing, load \`blockbase:blockbase\` and follow **Finding the CLI**.`)
+    .replace(/^When invoked directly by the main assistant, delegate once[^\n]*\n\n/m, '')
+    .replaceAll(new RegExp(`\`(${focusedSkills.join('|')})\``, 'g'), '`blockbase:$1`'));
+  if (/\.\.\/|blockbase-\w+-agent/.test(text)) throw new Error(`Skill '${skill}' still has a path or agent that Hermes cannot resolve.`);
+  return text;
+}
+
+/** Every reference a skill names, followed through the references those files name. */
+function hermesReferences(text, references) {
+  const found = new Map();
+  const visit = (content) => {
+    for (const [, name] of content.matchAll(/([a-z0-9-]+\.md)/g)) {
+      if (found.has(name) || !references.has(name)) continue;
+      found.set(name, references.get(name));
+      visit(references.get(name));
+    }
+  };
+  visit(text);
+  return found;
+}
+
+async function hermesPackage(inputs) {
+  const version = await pluginVersionChecked();
+  const mcp = JSON.parse(await readFile(join(repositoryRoot, 'packages/mcp/package.json'), 'utf8')).version;
+  if (mcp !== version) throw new Error(`Version mismatch: integrations/agent/plugin.json is ${version}, but packages/mcp/package.json is ${mcp}.`);
+  const template = async (name) => (await readFile(join(integrationRoot, `hermes/${name}`), 'utf8')).replaceAll('__PLUGIN_VERSION__', version);
+
+  const references = new Map();
+  for (const { path } of inputs.filter(({ path }) => path.startsWith('references/'))) {
+    const name = path === 'references/sources/index.md' ? 'source-index.md' : path.split('/').at(-1);
+    // Links between references: the files are siblings once flattened.
+    const text = (await readFile(join(integrationRoot, path), 'utf8'))
+      .replaceAll(/\((?:\.\.\/sources\/)?index\.md/g, '(source-index.md')
+      .replaceAll(/\(\.\.\/(?:commands|sources)\//g, '(');
+    if (text.includes('../')) throw new Error(`Reference '${path}' has a link the Hermes package cannot flatten.`);
+    references.set(name, text);
+  }
+
+  const files = new Map();
+  for (const name of hermesFiles) files.set(name, await template(name));
+  for (const skill of ['blockbase', ...focusedSkills]) {
+    const text = skill === 'blockbase'
+      ? await template('SKILL.md')
+      : renderHermesSkill(skill, await readFile(join(integrationRoot, `skills/${skill}/SKILL.md`), 'utf8'));
+    files.set(`skills/${skill}/SKILL.md`, text);
+    for (const [name, content] of hermesReferences(text, references)) files.set(`skills/${skill}/references/${name}`, content);
   }
   return files;
 }

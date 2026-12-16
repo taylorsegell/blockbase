@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
@@ -131,4 +131,39 @@ test('providers ship the same source guides and role instructions with native fi
       assert.ok(agent.includes(codex ? `developer_instructions = ${JSON.stringify(body)}` : body));
     }
   }
+});
+
+test('Hermes package is self-contained and pins the published versions', async () => {
+  const root = 'generated/hermes';
+  const { version } = JSON.parse(await read('plugin.json'));
+  const plugin = JSON.parse(await read(`${root}/plugin.json`));
+  const mcp = JSON.parse(await read(`${root}/mcp.json`));
+  assert.equal(plugin.version, version);
+  assert.ok(mcp.mcpServers.blockbase.args.includes(`--package=@blockbase/mcp@${version}`));
+  // validate_adaptation runs project scripts, so Hermes must ask before calling the server's tools.
+  assert.equal(plugin.extensions['com.nousresearch.hermes'].servers.blockbase.trust, 'untrusted');
+
+  const commands = (await readdir(join(integrationRoot, 'references/commands'))).filter((name) => name.endsWith('.md'));
+  assert.deepEqual((await readdir(join(integrationRoot, root, 'skills'))).sort(), ['blockbase', ...focusedSkills].sort());
+  for (const skill of ['blockbase', ...focusedSkills]) {
+    const directory = `${root}/skills/${skill}`;
+    const bundled = await readdir(join(integrationRoot, directory, 'references'));
+    const texts = [await read(`${directory}/SKILL.md`), ...await Promise.all(bundled.map((name) => read(`${directory}/references/${name}`)))];
+    for (const text of texts) {
+      // Hermes refuses any path outside the skill directory.
+      assert.doesNotMatch(text, /\.\.\/|__PLUGIN_VERSION__|blockbase-(?:capture|fit|audit)-agent/);
+      for (const [, name] of text.matchAll(/([a-z0-9-]+\.md)/g)) {
+        if (commands.includes(name) || ['source-index.md', '21st-dev.md'].includes(name)) assert.ok(bundled.includes(name), `${skill} is missing ${name}`);
+      }
+    }
+  }
+});
+
+test('Hermes Desktop page imports only what Hermes can load and frames only the local catalog', async () => {
+  const source = await read('generated/hermes/desktop/plugin.js');
+  const imports = [...source.matchAll(/^import .* from '([^']+)'$/gm)].map(([, name]) => name);
+  assert.deepEqual(imports.sort(), ['@hermes/plugin-sdk', 'react', 'react/jsx-runtime']);
+  assert.match(source, /^ {2}id: 'blockbase',$/m);
+  assert.deepEqual([...new Set(source.match(/https?:\/\/[^'`/\s]+/g))], ['http://127.0.0.1:47821']);
+  assert.match(source, /sandbox: 'allow-scripts allow-same-origin allow-forms allow-downloads'/);
 });

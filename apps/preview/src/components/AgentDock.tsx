@@ -67,6 +67,7 @@ function measureArea(): Area {
  * Show button once that button has rendered. `suspended` hides the bar (not the column or overlay)
  * while the full-screen preview is open, keeping the strip and the minimised choice as they are.
  * Alt+C anywhere on the page focuses the agent's message box, showing a minimised bar first.
+ * Hidden when another app embeds the catalog: the panel's frame-ancestors policy blocks it there.
  */
 export function AgentDock({
   view,
@@ -104,10 +105,11 @@ export function AgentDock({
   }
 
   useEffect(() => {
+    if (embedded) return;
     const controller = new AbortController();
     void discover(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     const query = window.matchMedia(`(min-width: ${SIDEBAR_COLUMN_MIN_WIDTH}px)`);
