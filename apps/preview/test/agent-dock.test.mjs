@@ -11,13 +11,22 @@ import {
   AGENT_DISMISSED_STORAGE_KEY,
   AGENT_MINIMISED_STORAGE_KEY,
   AGENT_POSITION_STORAGE_KEY,
+  AGENT_FOCUS_TYPE,
+  AGENT_GRIP_MIN_TRAVEL_REM,
   AGENT_LAYOUT_TYPE,
+  MINI_BAR_GAP_REM,
   MINI_BAR_HEIGHT_REM,
+  MINI_BAR_SHELL_REM,
+  agentBarCanMove,
   agentBarLeft,
+  agentFocusMessage,
+  agentMiniPlaceholder,
+  agentShortcutLabel,
   agentLayoutMessage,
   agentPositionAt,
   clampAgentPosition,
   dockPlacement,
+  isAgentFocusMessage,
   parseAgentLayoutMessage,
   parseAgentPosition,
   readAgentDismissed,
@@ -30,6 +39,7 @@ import {
 
 const moduleSource = () => readFile(new URL('../src/lib/agent-dock.ts', import.meta.url), 'utf8');
 const dockSource = () => readFile(new URL('../src/components/AgentDock.tsx', import.meta.url), 'utf8');
+const panelSource = () => readFile(new URL('../src/agent/main.tsx', import.meta.url), 'utf8');
 
 test('dock D1 accepts the two layout modes', () => {
   assert.equal(AGENT_LAYOUT_TYPE, 'blockbase:agent-layout');
@@ -280,4 +290,85 @@ test('dock D9 should keep the startup bearer out of every catalog-origin respons
     await preview?.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('dock D19 the focus message is exactly one key and anything else is rejected', () => {
+  assert.equal(AGENT_FOCUS_TYPE, 'blockbase:agent-focus');
+  assert.deepEqual(agentFocusMessage(), { type: 'blockbase:agent-focus' });
+  assert.equal(isAgentFocusMessage(agentFocusMessage()), true);
+  for (const data of [
+    { type: 'blockbase:agent-focus', token: 'x' },
+    { type: 'blockbase:agent-focus', mode: 'mini' },
+    { type: 'blockbase:agent-view' },
+    { type: 'blockbase:agent-layout', mode: 'mini' },
+    {}, null, undefined, 'blockbase:agent-focus', ['blockbase:agent-focus'], 1,
+  ]) {
+    assert.equal(isAgentFocusMessage(data), false, JSON.stringify(data));
+  }
+  assert.equal(parseAgentLayoutMessage(agentFocusMessage()), undefined, 'the layout parser stays strict');
+});
+
+test('dock D20 the grip shows only with at least 2.5 rem of travel', () => {
+  assert.equal(AGENT_GRIP_MIN_TRAVEL_REM, 2.5);
+  assert.equal(agentBarCanMove(800, 352, 16), true);
+  assert.equal(agentBarCanMove(392, 352, 16), true, 'exactly 40 px of travel');
+  assert.equal(agentBarCanMove(391, 352, 16), false);
+  assert.equal(agentBarCanMove(300, 300, 16), false, 'a bar as wide as its area cannot move');
+  assert.equal(agentBarCanMove(Number.NaN, 300, 16), false);
+});
+
+test('dock D21 the shell fits the strip and the mini placeholder names the selection', () => {
+  assert.ok(MINI_BAR_SHELL_REM + MINI_BAR_GAP_REM <= MINI_BAR_HEIGHT_REM);
+  const block = { componentId: 'cmp_pricing', revisionId: 'sha256:abc' };
+  assert.equal(agentMiniPlaceholder(undefined), 'Ask about the catalog…');
+  assert.equal(agentMiniPlaceholder({ context: null }), 'Ask about the catalog…');
+  assert.equal(agentMiniPlaceholder({ context: { view: 'catalog' } }), 'Ask about the catalog…');
+  assert.equal(agentMiniPlaceholder({ context: { view: 'block', block }, displayName: 'Pricing table' }), 'Ask about Pricing table…');
+  assert.equal(agentMiniPlaceholder({ context: { view: 'block', block } }), 'Ask about cmp_pricing…');
+  assert.equal(agentShortcutLabel('MacIntel'), '⌥C');
+  assert.equal(agentShortcutLabel('macOS'), '⌥C');
+  assert.equal(agentShortcutLabel('iPad'), '⌥C');
+  assert.equal(agentShortcutLabel('Win32'), 'Alt C');
+  assert.equal(agentShortcutLabel('Linux x86_64'), 'Alt C');
+  assert.equal(agentShortcutLabel(undefined), 'Alt C');
+});
+
+test('dock D22 the focus request goes only to the agent origin and the iframe accepts it only from the page', async () => {
+  const dock = await dockSource();
+  assert.match(dock, /postMessage\(agentFocusMessage\(\), agentOrigin\)/);
+  assert.ok(dock.indexOf('frame.current?.focus()') < dock.indexOf('postMessage(agentFocusMessage()'), 'the frame takes focus before the request');
+  for (const guard of ['event.defaultPrevented', 'event.repeat', 'event.isComposing', "event.code !== 'KeyC'", '!event.altKey', 'event.ctrlKey', 'event.metaKey', 'event.shiftKey', 'isContentEditable', "'input, textarea, select'"]) {
+    assert.ok(dock.includes(guard), `Alt+C handler lacks ${guard}`);
+  }
+  assert.match(dock, /if \(!available \|\| suspended\) return;/);
+  assert.match(dock, /removeEventListener\('keydown', onKeyDown\)/);
+  assert.equal([...dock.matchAll(/<iframe\b/g)].length, 1, 'one iframe element');
+
+  const panel = await panelSource();
+  const handler = panel.slice(panel.indexOf('const updateView'), panel.indexOf('const release'));
+  const check = handler.indexOf('event.source !== window.parent || event.origin !== config.parentOrigin');
+  assert.ok(check > 0, 'the iframe checks source and origin');
+  assert.ok(check < handler.indexOf('isAgentFocusMessage(event.data)'), 'source and origin are checked before the focus request');
+});
+
+test('dock D23 a drag ends when the grip unmounts and stores the position from pointerup', async () => {
+  const dock = await dockSource();
+  assert.match(dock, /if \(!gripShown\) setDrag\(undefined\);/);
+  assert.match(dock, /\{gripShown \? \(/, 'the grip renders only while gripShown');
+  const end = dock.slice(dock.indexOf('function onGripPointerEnd'), dock.indexOf('function onGripKeyDown'));
+  assert.match(end, /event\.type === 'pointerup'/);
+  assert.match(end, /agentPositionAt\(drag\.startLeft \+ event\.clientX - drag\.startX/);
+  assert.match(end, /writeAgentPosition\(dismissalStorage\(\), embedded, final\)/);
+});
+
+test('dock D24 the Expand marker says Connection problem only for a lost connection', async () => {
+  const panel = await panelSource();
+  assert.match(panel, /connection === 'disconnected' \? 'disconnected' : error \? 'attention'/);
+  const assistant = await readFile(new URL('../src/agent/assistant/blockbase-assistant.tsx', import.meta.url), 'utf8');
+  assert.match(assistant, /disconnected: 'Connection problem'/);
+  assert.match(assistant, /attention: 'Needs attention'/);
+  const css = await readFile(new URL('../src/agent/assistant/blockbase-assistant.css', import.meta.url), 'utf8');
+  assert.ok(!/placeholder[^{]*\{[^}]*text-overflow/.test(css), 'no ineffective ellipsis on the placeholder');
+  assert.match(css, /textarea:placeholder-shown:not\(:focus\)\s*\{\s*mask-image:/);
+  assert.match(css, /@media \(pointer: coarse\) \{\s*\.ark-assistant__key-hint \{ display: none; \}/);
 });

@@ -6,13 +6,14 @@ import {
 } from '@assistant-ui/react';
 import type { AssistantRuntime } from '@assistant-ui/react';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, ReactNode, RefObject } from 'react';
 import { History, Minus, PanelRight } from 'lucide-react';
 import { ConversationHistory, type ConversationHistoryProps } from './assistant-details';
 import { BlocksLogo } from './blocks-logo';
 import './blockbase-assistant.css';
 
 const modeEasing = 'cubic-bezier(0.16, 1, 0.3, 1)';
+const ISSUE_TEXT = { connecting: 'Connecting', disconnected: 'Connection problem', attention: 'Needs attention' } as const;
 
 export type ChatMode = 'mini' | 'sidebar';
 
@@ -48,6 +49,14 @@ export interface BlockbaseAssistantProps {
   composerOptions?: ReactNode;
   disabled?: boolean;
   disabledReason?: string;
+  /** Mini placeholder naming what the agent will be asked about. */
+  miniPlaceholder?: string;
+  /** Alt+C in the platform's wording, shown as a key hint in the mini bar and in the sidebar footer. */
+  shortcutLabel?: string;
+  /** Mini only: a marker on Expand while the session connects or after it failed. */
+  connectionIssue?: 'connecting' | 'disconnected' | 'attention';
+  /** Receives a function that focuses the message box (used by the page's focus request). */
+  focusRef?: RefObject<(() => void) | undefined>;
   /** False while a held turn waits for the session; the notices carry the status instead. */
   showGenerating?: boolean;
 }
@@ -91,6 +100,7 @@ export function BlockbaseAssistant({ runtime, ...props }: BlockbaseAssistantProp
 function BlockbaseChatLayout({
   mode, onModeChange, suggestions = [], context, statusLabel, history: historyProps, headerActions, notices,
   accessory, panelView, messageExtras, turnKeys, partComponents, composerOptions, disabled, disabledReason, showGenerating = true,
+  miniPlaceholder = 'Ask about the catalog…', shortcutLabel = 'Alt C', connectionIssue, focusRef,
 }: Omit<BlockbaseAssistantProps, 'runtime'>) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = useId();
@@ -124,6 +134,12 @@ function BlockbaseChatLayout({
     return () => window.removeEventListener('keydown', shortcut);
   }, []);
 
+  useEffect(() => {
+    if (!focusRef) return;
+    focusRef.current = () => input.current?.focus({ preventScroll: true });
+    return () => { focusRef.current = undefined; };
+  }, [focusRef]);
+
   function openSidebarOnSend() {
     if (isMini && canSend && !disabled) changeMode('sidebar');
   }
@@ -144,17 +160,21 @@ function BlockbaseChatLayout({
     }
   }, [mode, historyOpen]);
 
-  const placeholder = disabled ? disabledReason ?? 'Agent unavailable' : isMini ? 'Ask the agent…' : 'Ask about this block or the catalog…';
+  const placeholder = disabled ? disabledReason ?? 'Agent unavailable' : isMini ? miniPlaceholder : 'Ask about this block or the catalog…';
+  const issueText = connectionIssue && ISSUE_TEXT[connectionIssue];
+  const expandLabel = issueText ? `Expand to sidebar. ${issueText}` : 'Expand to sidebar';
   const composer = (
     <ComposerPrimitive.Root className="ark-assistant__composer" onSubmit={openSidebarOnSend}>
       <label className="ark-assistant__sr" htmlFor={composerId}>Message the Blockbase agent</label>
       <ComposerPrimitive.Input asChild ref={input} id={composerId} placeholder={placeholder} submitMode="enter" disabled={disabled}>
-        <textarea rows={isMini ? 1 : 2} maxLength={16_384} />
+        <textarea rows={isMini ? 1 : 2} maxLength={16_384} aria-keyshortcuts="Alt+C" />
       </ComposerPrimitive.Input>
+      {isMini && <kbd className="ark-assistant__key-hint" aria-hidden="true">{shortcutLabel}</kbd>}
       {isMini && (
-        <button type="button" className="ark-assistant__expand" aria-label="Expand to sidebar" title="Expand to sidebar"
-          onClick={() => changeMode('sidebar')}>
+        <button type="button" className="ark-assistant__expand" aria-label={expandLabel} title={expandLabel}
+          data-issue={connectionIssue} onClick={() => changeMode('sidebar')}>
           <PanelRight size={16} aria-hidden="true" />
+          {connectionIssue && <span className="ark-assistant__issue" aria-hidden="true" />}
         </button>
       )}
       {canCancel ? (
@@ -241,7 +261,7 @@ function BlockbaseChatLayout({
           {!isMini && accessory && <div className="ark-assistant__accessory">{accessory}</div>}
           <div className="ark-assistant__composer-frame">{composer}</div>
           {!isMini && composerOptions && <div className="ark-assistant__composer-options">{composerOptions}</div>}
-          {!isMini && <div className="ark-assistant__footer"><span>Alt + C focuses the message box</span><span>Shift + Enter for a new line</span></div>}
+          {!isMini && <div className="ark-assistant__footer"><span>{shortcutLabel} focuses the message box</span><span>Shift + Enter for a new line</span></div>}
         </div>
       </ThreadPrimitive.Root>
     </div>

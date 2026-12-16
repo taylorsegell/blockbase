@@ -3,9 +3,12 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import {
   AGENT_BAR_CLEARANCE,
   AGENT_BAR_MAX_WIDTH_REM,
-  MINI_BAR_HEIGHT_REM,
+  MINI_BAR_GAP_REM,
+  MINI_BAR_SHELL_REM,
   SIDEBAR_COLUMN_MIN_WIDTH,
+  agentBarCanMove,
   agentBarLeft,
+  agentFocusMessage,
   agentPositionAt,
   clampAgentPosition,
   dockPlacement,
@@ -31,7 +34,7 @@ function dismissalStorage(): Storage | undefined {
 }
 
 const PLACEMENT_CLASS: Record<DockPlacement, string> = {
-  bar: 'fixed bottom-0 z-40 flex items-center bg-transparent',
+  bar: 'fixed z-40 flex items-center gap-0.5 rounded-full border bg-popover px-1 text-popover-foreground shadow-sm',
   column: 'relative h-dvh w-[clamp(20rem,28vw,26rem)] shrink-0 border-l bg-background',
   overlay: 'fixed inset-0 z-50 bg-background',
 };
@@ -61,15 +64,19 @@ function measureArea(): Area {
  * choice are persisted (never when embedded). `onRestoreChange` hands the page a restore
  * function while the bar is available, in bar placement and minimised, and undefined otherwise;
  * `focus` is true only right after the user pressed Minimise, so the page moves focus to its
- * Show button once that button has rendered.
+ * Show button once that button has rendered. `suspended` hides the bar (not the column or overlay)
+ * while the full-screen preview is open, keeping the strip and the minimised choice as they are.
+ * Alt+C anywhere on the page focuses the agent's message box, showing a minimised bar first.
  */
 export function AgentDock({
   view,
   dark,
   onRestoreChange,
+  suspended = false,
 }: {
   view: CatalogAgentView;
   dark: boolean;
+  suspended?: boolean;
   onRestoreChange?: (restore: (() => void) | undefined, focus: boolean) => void;
 }) {
   const [url, setUrl] = useState<string | null>();
@@ -82,9 +89,8 @@ export function AgentDock({
   const [area, setArea] = useState<Area>(measureArea);
   const [drag, setDrag] = useState<{ pointerId: number; startX: number; startLeft: number }>();
   const frame = useRef<HTMLIFrameElement>(null);
-  const grip = useRef<HTMLDivElement>(null);
   // Set only by the user's Minimise / Show agent actions; consumed after the next commit.
-  const focusAfter = useRef<'show' | 'grip' | null>(null);
+  const focusAfter = useRef<'show' | 'composer' | null>(null);
 
   async function discover(signal?: AbortSignal) {
     try {
@@ -130,6 +136,14 @@ export function AgentDock({
     frame.current?.contentWindow?.postMessage({ type: 'blockbase:agent-view', view, dark }, agentOrigin);
   }
 
+  /** Moves focus into the iframe, then asks it to focus its message box. */
+  function focusComposer() {
+    if (!url) return;
+    const agentOrigin = new URL(url).origin;
+    frame.current?.focus();
+    frame.current?.contentWindow?.postMessage(agentFocusMessage(), agentOrigin);
+  }
+
   useEffect(() => {
     if (!url) return;
     const agentOrigin = new URL(url).origin;
@@ -173,21 +187,48 @@ export function AgentDock({
     const focus = focusAfter.current === 'show';
     if (focus) focusAfter.current = null;
     onRestoreChange?.(restorable ? () => {
-      focusAfter.current = 'grip';
+      focusAfter.current = 'composer';
       setMinimisedChoice(false);
     } : undefined, focus && restorable);
   }, [restorable]);
 
-  // After Show agent, the bar is visible in this commit, so the grip can take focus.
+  // After Show agent or Alt+C, the bar is visible in this commit, so the message box can take focus.
   useEffect(() => {
-    if (minimised || focusAfter.current !== 'grip') return;
+    if (minimised || focusAfter.current !== 'composer') return;
     focusAfter.current = null;
-    grip.current?.focus();
+    focusComposer();
   }, [minimised]);
+
+  // Alt+C from anywhere on the page, with the same guards as the iframe's own handler.
+  useEffect(() => {
+    if (!available || suspended) return;
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.isComposing ||
+        event.code !== 'KeyC' || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      // Option+C types a character on a Mac, so text fields keep the key.
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return;
+      event.preventDefault();
+      if (bar && minimised) {
+        focusAfter.current = 'composer';
+        setMinimisedChoice(false);
+      } else {
+        focusComposer();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [available, suspended, bar, minimised, url]);
 
   const barWidth = Math.min(AGENT_BAR_MAX_WIDTH_REM * area.rem, area.width);
   const barLeft = agentBarLeft(position, area.left, area.width, barWidth);
-  const barStyle = { left: barLeft, width: barWidth, height: `${MINI_BAR_HEIGHT_REM}rem` };
+  const barStyle = { left: barLeft, width: barWidth, bottom: `${MINI_BAR_GAP_REM}rem`, height: `${MINI_BAR_SHELL_REM}rem` };
+  const canMove = agentBarCanMove(area.width, barWidth, area.rem);
+  const gripShown = bar && canMove;
+  // A grip that unmounts mid-drag never sees pointerup, so the drag (and the iframe's pointer block) ends here.
+  useEffect(() => {
+    if (!gripShown) setDrag(undefined);
+  }, [gripShown]);
 
   function moveTo(next: number) {
     const clamped = clampAgentPosition(next);
@@ -209,9 +250,14 @@ export function AgentDock({
 
   function onGripPointerEnd(event: PointerEvent<HTMLDivElement>) {
     if (!drag || event.pointerId !== drag.pointerId) return;
+    // pointerup carries the final pointer position; the rendered position can be one move behind.
+    const final = event.type === 'pointerup'
+      ? agentPositionAt(drag.startLeft + event.clientX - drag.startX, area.left, area.width, barWidth)
+      : position;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     setDrag(undefined);
-    writeAgentPosition(dismissalStorage(), embedded, position);
+    setPosition(final);
+    writeAgentPosition(dismissalStorage(), embedded, final);
   }
 
   function onGripKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -235,7 +281,7 @@ export function AgentDock({
     const hint = 'Start the catalog with BLOCKBASE_AGENT_CONFIG, then try again.';
     return (
       <aside role="complementary" aria-label="Blockbase agent" className={PLACEMENT_CLASS.bar} style={barStyle}>
-        <div title={hint} className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-full border bg-popover pl-3 pr-1 text-xs text-popover-foreground shadow-sm">
+        <div title={hint} className="flex h-full min-w-0 flex-1 items-center gap-1 pl-2 text-xs">
           <p role="status" className="min-w-0 flex-1 truncate font-medium">
             Agent host unavailable<span className="sr-only">. {hint}</span>
           </p>
@@ -253,18 +299,17 @@ export function AgentDock({
     );
   }
 
-  const control = 'inline-flex h-8 shrink-0 items-center justify-center rounded-full border bg-popover text-muted-foreground shadow-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  const control = 'inline-flex h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
   return (
     <aside
       role="complementary"
       aria-label="Blockbase agent"
       data-placement={placement}
-      className={bar && minimised ? 'hidden' : PLACEMENT_CLASS[placement]}
+      className={bar && (minimised || suspended) ? 'hidden' : PLACEMENT_CLASS[placement]}
       style={bar ? barStyle : undefined}
     >
-      {bar ? (
+      {gripShown ? (
         <div
-          ref={grip}
           role="slider"
           tabIndex={0}
           aria-label="Move agent bar"
@@ -302,7 +347,7 @@ export function AgentDock({
             focusAfter.current = 'show';
             setMinimisedChoice(true);
           }}
-          className={`${control} w-8`}
+          className={`${control} w-8 pointer-coarse:h-full pointer-coarse:w-11`}
         >
           <Minus aria-hidden className="size-3.5" />
         </button>

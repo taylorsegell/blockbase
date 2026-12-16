@@ -582,9 +582,10 @@ export function App() {
               onClick={restoreAgent}
               aria-label="Show agent"
               title="Show agent"
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-md border text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:w-auto md:px-2.5"
             >
-              <MessageSquare className="size-3.5" />
+              <MessageSquare aria-hidden className="size-3.5" />
+              <span className="hidden md:inline">Agent</span>
             </button>
           ) : null}
           <CommandPalette items={paletteItems} />
@@ -996,7 +997,7 @@ export function App() {
           opener={lightbox.opener}
         />
       ) : null}
-      <AgentDock view={agentView} dark={dark} onRestoreChange={(restore, focus) => {
+      <AgentDock view={agentView} dark={dark} suspended={!!(lightbox.openId && entriesById.get(lightbox.openId))} onRestoreChange={(restore, focus) => {
           focusShowAgent.current = focus;
           setRestoreAgent(() => restore);
         }} />

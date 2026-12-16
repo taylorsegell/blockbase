@@ -28,6 +28,10 @@ export const SIDEBAR_COLUMN_MIN_WIDTH = 900;
  */
 export const MINI_BAR_HEIGHT_REM = 3;
 
+/** The bar's shell (border, background, radius, shadow) inside the strip, and its gap above the strip's bottom. */
+export const MINI_BAR_SHELL_REM = 2.5;
+export const MINI_BAR_GAP_REM = 0.25;
+
 export function agentLayoutMessage(mode: AgentLayoutMode): AgentLayoutMessage {
   return { type: AGENT_LAYOUT_TYPE, mode };
 }
@@ -39,6 +43,43 @@ export function parseAgentLayoutMessage(data: unknown): AgentLayoutMode | undefi
   const { type, mode } = data as { type?: unknown; mode?: unknown };
   if (type !== AGENT_LAYOUT_TYPE) return undefined;
   return mode === 'mini' || mode === 'sidebar' ? mode : undefined;
+}
+
+/** Page-to-iframe request to focus the message box (`blockbase:agent-focus`). */
+export const AGENT_FOCUS_TYPE = 'blockbase:agent-focus';
+
+export type AgentFocusMessage = { type: typeof AGENT_FOCUS_TYPE };
+
+export function agentFocusMessage(): AgentFocusMessage {
+  return { type: AGENT_FOCUS_TYPE };
+}
+
+/** True only for exactly `{ type: "blockbase:agent-focus" }`; any extra key or other shape is rejected. */
+export function isAgentFocusMessage(data: unknown): data is AgentFocusMessage {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  if (Object.keys(data).length !== 1) return false;
+  return (data as { type?: unknown }).type === AGENT_FOCUS_TYPE;
+}
+
+/** The Alt+C hint in the platform's own wording: `⌥C` on Apple platforms, `Alt C` elsewhere. */
+export function agentShortcutLabel(platform: string | undefined): string {
+  return /mac|iphone|ipad|ipod/i.test(platform ?? '') ? '⌥C' : 'Alt C';
+}
+
+/** The mini bar's placeholder: names the selected block, else the catalog. */
+export function agentMiniPlaceholder(view: CatalogAgentView | undefined): string {
+  const context = view?.context;
+  if (context?.view !== 'block') return 'Ask about the catalog…';
+  return `Ask about ${view?.displayName || context.block.componentId}…`;
+}
+
+/** Least travel (rem) along the strip for the grip to be worth showing. */
+export const AGENT_GRIP_MIN_TRAVEL_REM = 2.5;
+
+/** True when the bar can move at least `AGENT_GRIP_MIN_TRAVEL_REM` along its area. */
+export function agentBarCanMove(areaWidth: number, barWidth: number, rem: number): boolean {
+  if (![areaWidth, barWidth, rem].every(Number.isFinite)) return false;
+  return areaWidth - barWidth >= AGENT_GRIP_MIN_TRAVEL_REM * rem;
 }
 
 export function dockPlacement(mode: AgentLayoutMode, viewportWidth: number): DockPlacement {

@@ -9,7 +9,9 @@ import {
 } from './session';
 import { ProjectContext } from './ProjectContext';
 import { Adaptation } from './Adaptation';
-import { agentLayoutMessage, type AgentLayoutMode, type CatalogAgentView } from '../lib/agent-dock.ts';
+import {
+  agentLayoutMessage, agentMiniPlaceholder, agentShortcutLabel, isAgentFocusMessage, type AgentLayoutMode, type CatalogAgentView,
+} from '../lib/agent-dock.ts';
 import type { AgentTurnContext, PersistenceState, ThreadDestination, ThreadReference, ThreadSummary } from '@blockbase/mcp/agent-host';
 import { retryOnce } from './connect-retry.ts';
 import { canReviewTurn, persistenceNotice, referenceMarker, restoreTurns, type Outcome, type Turn } from './thread-restore.ts';
@@ -75,10 +77,16 @@ function AgentPanel({ config }: { config: Bootstrap }) {
   const connectingRef = useRef(false);
   const controllerRef = useRef<AbortController | undefined>(undefined);
   const retryRef = useRef<(question: string) => void>(undefined);
+  const focusRef = useRef<() => void>(undefined);
 
   useEffect(() => {
     const updateView = (event: MessageEvent) => {
-      if (event.source !== window.parent || event.origin !== config.parentOrigin || event.data?.type !== 'blockbase:agent-view') return;
+      if (event.source !== window.parent || event.origin !== config.parentOrigin) return;
+      if (isAgentFocusMessage(event.data)) {
+        focusRef.current?.();
+        return;
+      }
+      if (event.data?.type !== 'blockbase:agent-view') return;
       setView(event.data.view);
       document.documentElement.dataset.mode = event.data.dark === false ? 'light' : 'dark';
     };
@@ -539,6 +547,10 @@ function AgentPanel({ config }: { config: Bootstrap }) {
 
   const disabledReason = view?.context === null ? 'Choose a block or return to Catalog.' : 'Waiting for catalog selection…';
   const threadTitle = threads.find(({ id }) => id === currentThreadId)?.title;
+  const shortcutLabel = useMemo(() => {
+    const data = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
+    return agentShortcutLabel(data?.platform || navigator.platform);
+  }, []);
 
   return (
     <>
@@ -547,6 +559,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         host={hostRef}
         seed={displayed.seed}
         retryRef={retryRef}
+        focusRef={focusRef}
         mode={mode}
         onModeChange={changeMode}
         suggestions={['Find a pricing table', 'What does this block depend on?']}
@@ -593,6 +606,9 @@ function AgentPanel({ config }: { config: Bootstrap }) {
         composerOptions={composerOptions}
         disabled={!view?.context}
         disabledReason={disabledReason}
+        miniPlaceholder={agentMiniPlaceholder(view)}
+        shortcutLabel={shortcutLabel}
+        connectionIssue={connection === 'connecting' ? 'connecting' : connection === 'disconnected' ? 'disconnected' : error ? 'attention' : undefined}
         showGenerating={connection === 'connected'}
       />
       <div className="sr-only" role="status">{activity ? 'Agent turn in progress' : last?.outcome ? outcomeLabels[last.outcome] : ''}</div>
