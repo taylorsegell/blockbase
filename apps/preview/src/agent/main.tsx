@@ -23,6 +23,7 @@ import { PreferencesView, type PreferenceApi } from './assistant/PreferencesView
 import { saveAsPreferenceDraft, usedLabel } from './assistant/preference-messages.ts';
 import { SettingsView, type SettingsApi } from './assistant/SettingsView';
 import { MODEL_TEXT, connectFailureMessage } from './assistant/settings-messages.ts';
+import { randomKey } from '../lib/random-key.ts';
 import './panel.css';
 
 type Bootstrap = { token: string; parentOrigin: string; adapterId: string; destinations: Array<{ id: string; label: string }> };
@@ -62,7 +63,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
   const [destinationStatus, setDestinationStatus] = useState<ThreadDestination[]>([]);
   const [restoredNotice, setRestoredNotice] = useState(false);
   const [inUseNotice, setInUseNotice] = useState(false);
-  const [displayed, setDisplayed] = useState<Displayed>(() => ({ key: crypto.randomUUID(), seed: [] }));
+  const [displayed, setDisplayed] = useState<Displayed>(() => ({ key: randomKey(), seed: [] }));
   // The Design preferences view replaces the transcript in sidebar mode while open.
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [preferenceDraft, setPreferenceDraft] = useState<string>();
@@ -203,7 +204,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     setTurns(restored);
     setReferences(detail?.references ?? []);
     setDestinationStatus(detail?.destinations ?? []);
-    setDisplayed({ key: threadId ?? crypto.randomUUID(), seed: turnsToMessages(restored) });
+    setDisplayed({ key: threadId ?? randomKey(), seed: turnsToMessages(restored) });
     setPreferenceDraft(undefined);
     setCurrentThreadId(threadId);
     setRestoredNotice(restored.length > 0);
@@ -317,7 +318,7 @@ function AgentPanel({ config }: { config: Bootstrap }) {
     setPreferencesOpen(false);
     setPreferenceDraft(undefined);
     setSettingsOpen(false);
-    const key = crypto.randomUUID();
+    const key = randomKey();
     setTurns((previous) => [...previous, { key, question, answer: '', tools: [] }]);
     setRestoredNotice(false);
     setInUseNotice(false);
