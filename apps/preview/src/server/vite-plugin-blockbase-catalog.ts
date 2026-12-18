@@ -494,13 +494,27 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
 
       const componentsDir = join(catalogRoot, 'components');
       server.watcher.add(componentsDir);
+      // Tailwind rescans @source globs on each index.css transform; new catalog files are not its watch deps.
+      let cssTimer: ReturnType<typeof setTimeout> | undefined;
+      const refreshCss = () => {
+        clearTimeout(cssTimer);
+        cssTimer = setTimeout(() => {
+          for (const mod of server.moduleGraph.idToModuleMap.values()) {
+            if (!mod.file?.replace(/\\/g, '/').endsWith('/src/index.css')) continue;
+            server.moduleGraph.invalidateModule(mod);
+            void server.reloadModule(mod);
+          }
+        }, 100);
+      };
       const onManifestEvent = (file: string, event: 'add' | 'change' | 'unlink') => {
         const posixFile = file.replace(/\\/g, '/');
+        if (/\.(tsx|ts|jsx)$/.test(posixFile) && resolve(file).startsWith(componentsDir)) refreshCss();
         // A demo's edits reach the page through HMR; only its appearance or removal changes the virtual module.
         const isDemo = posixFile.endsWith(`/${DEMO_FILE}`) && event !== 'change';
         if (!posixFile.endsWith('/component.json') && !isDemo) return;
         if (!resolve(file).startsWith(componentsDir)) return;
         resetCache();
+        refreshCss();
         const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
         if (mod) server.moduleGraph.invalidateModule(mod);
         server.ws.send({ type: 'custom', event: CATALOG_CHANGED_EVENT });
