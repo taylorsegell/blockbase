@@ -9,6 +9,7 @@ import {
 } from './session';
 import { ProjectContext } from './ProjectContext';
 import { Adaptation } from './Adaptation';
+import { CatalogEdit } from './CatalogEdit';
 import {
   agentLayoutMessage, agentMiniPlaceholder, agentShortcutLabel, isAgentFocusMessage, type AgentLayoutMode, type CatalogAgentView,
 } from '../lib/agent-dock.ts';
@@ -403,6 +404,10 @@ function AgentPanel({ config }: { config: Bootstrap }) {
   const canReview = !activity && !!last && canReviewTurn(last) && last.outcome === 'completed' && last.context?.view === 'block'
     && last.context.block.componentId === selection?.componentId && last.context.block.revisionId === selection?.revisionId
     && last.context.destinationId === destinationId && last.tools.some((tool) => tool.result?.kind === 'adaptation');
+  // Tied to the turn's own component, not the current selection: approving an edit moves the selection to the new revision.
+  const editResult = !activity && last && canReviewTurn(last) && last.outcome === 'completed' && last.context?.view === 'block'
+    ? last.tools.filter((tool) => tool.result?.kind === 'edit').at(-1)?.result : undefined;
+  const proposalId = editResult?.kind === 'edit' ? editResult.proposalId : undefined;
   const canRetry = !!last?.outcome && last.outcome !== 'completed' && !!view?.context && !activity;
 
   const marker = useCallback((componentId: string, revisionId: string) => {
@@ -513,6 +518,9 @@ function AgentPanel({ config }: { config: Bootstrap }) {
 
   const accessory = (
     <>
+      {proposalId && last && sessionRef.current && (
+        <CatalogEdit key={`edit-${last.key}`} session={sessionRef.current} proposalId={proposalId} />
+      )}
       {canReview && selection && destination && sessionRef.current && (
         <Adaptation key={last.key} session={sessionRef.current} block={selection} destination={destination} ready={canReview} />
       )}

@@ -1,5 +1,5 @@
 // Runs the built catalog page in Chrome against a temporary catalog.
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -49,22 +49,28 @@ function useEnvironment(values) {
   return () => apply(previous);
 }
 
-/** Starts a server and a browser on `root`. `close` stops both and leaves the catalog alone. */
-export async function openCatalog(root) {
+/**
+ * Starts a server and a browser on `root`. `close` stops both and leaves the catalog alone.
+ * `agent` is an adapter for the agent panel; its workspace and stored threads are temporary.
+ */
+export async function openCatalog(root, { agent } = {}) {
   await assertTemporaryCatalog(root);
   const cache = await mkdtemp(join(tmpdir(), 'blockbase-browser-cache-'));
   const restore = useEnvironment({ BLOCKBASE_HOME: root, XDG_CACHE_HOME: cache, BLOCKBASE_AGENT_CONFIG: undefined, BLOCKBASE_HISTORY: undefined });
+  const agentFiles = agent && await mkdtemp(join(tmpdir(), 'blockbase-browser-agent-'));
   let server;
   let browser;
   const close = async () => {
     await browser?.close();
     await server?.close();
     restore();
-    await rm(cache, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    for (const path of [cache, agentFiles]) if (path) await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
   try {
     browser = await launchChrome();
-    server = await startPreviewServer({ catalogRoot: root, port: await freePort() });
+    const panel = agent && { adapter: agent, workspace: join(agentFiles, 'workspace'), stateDir: join(agentFiles, 'state') };
+    if (panel) await mkdir(panel.workspace);
+    server = await startPreviewServer({ catalogRoot: root, port: await freePort(), ...(panel && { agent: panel }) });
     const health = await (await fetch(new URL('/api/health', server.url))).json();
     if (health.catalogRoot !== root) throw new Error(`The test server reports ${health.catalogRoot} instead of the temporary catalog.`);
     return { url: server.url, browser, close };

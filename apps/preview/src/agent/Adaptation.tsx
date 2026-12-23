@@ -5,7 +5,7 @@ import { adaptationAction, type AgentSession } from './session';
 type Block = Extract<AgentContextRequest, { view: 'block' }>['block'];
 type Destination = { id: string; label: string };
 
-function Diff({ before, after }: { before: string; after: string }) {
+export function Diff({ before, after }: { before: string; after: string }) {
   const oldLines = before ? before.split('\n') : [];
   const newLines = after ? after.split('\n') : [];
   let start = 0;

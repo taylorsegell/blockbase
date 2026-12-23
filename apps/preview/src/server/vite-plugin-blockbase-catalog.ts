@@ -465,9 +465,10 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
       const loaders = list
         .filter((entry) => entry.entryPoint)
         .map((entry) => `  ${JSON.stringify(entry.componentId)}: () => import(${JSON.stringify(fsUrl(join(entry.originalDir, entry.entryPoint as string)))}),`);
+      // demo.tsx keeps its path across revisions, so its URL names the revision; otherwise the browser reuses the old module.
       const demos = list
         .filter((entry) => entry.demoPath && entry.entryPoint)
-        .map((entry) => `  ${JSON.stringify(entry.componentId)}: () => import(${JSON.stringify(fsUrl(entry.demoPath as string))}),`);
+        .map((entry) => `  ${JSON.stringify(entry.componentId)}: () => import(${JSON.stringify(`${fsUrl(entry.demoPath as string)}?revision=${entry.revisionId.replace(/^sha256:/, '')}`)}),`);
       return [
         `export const loaders = {\n${loaders.join('\n')}\n};`,
         `export const demos = {\n${demos.join('\n')}\n};`,

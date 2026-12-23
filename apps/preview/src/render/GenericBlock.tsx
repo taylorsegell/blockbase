@@ -47,12 +47,30 @@ class Boundary extends Component<{ entry: CatalogEntry; children: ReactNode }, {
   }
 }
 
+/** The revision of each component this page was last asked to show. */
+const shownRevisions = new Map<string, string>();
+
+/**
+ * Leaves only the shown revision's stylesheets of a component on. Vite marks each style element with its
+ * source path. The others are turned off, not removed: the browser never runs a loaded module again, so a
+ * removed stylesheet would stay missing when an undo returns to its revision.
+ */
+function applyShownRevisionStyles({ componentId, namespace, slug }: CatalogEntry) {
+  const revisions = `/components/${namespace}/${slug}/revisions/`;
+  const shown = `${revisions}${shownRevisions.get(componentId)?.replace(/^sha256:/, '')}/`;
+  for (const style of document.querySelectorAll<HTMLStyleElement>('style[data-vite-dev-id]')) {
+    const file = style.dataset.viteDevId ?? '';
+    if (file.includes(revisions)) style.disabled = !file.includes(shown);
+  }
+}
+
 export function GenericBlock({ entry }: { entry: CatalogEntry }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoaded(null);
+    shownRevisions.set(entry.componentId, entry.revisionId);
     async function loadBlock() {
       let catalog = initialCatalog;
       if (!catalog.entries.some(({ componentId, revisionId, hasDemo }) =>
@@ -72,6 +90,8 @@ export function GenericBlock({ entry }: { entry: CatalogEntry }) {
         ? 'No loader is registered for this component yet.'
         : 'No entry point could be determined for this component.');
       const exports = await load() as Record<string, unknown>;
+      // Runs even when cancelled, because a slow older revision can attach its styles after the newer one.
+      applyShownRevisionStyles(entry);
       // A demo's default export already supplies the props, so it is rendered as-is.
       const Block = demo ? (isComponent(exports.default) ? exports.default : undefined) : pickExport(exports, entry.displayName);
       if (!Block) throw new Error(demo ? 'demo.tsx has no default export.' : 'The entry module exports no component.');

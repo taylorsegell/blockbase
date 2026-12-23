@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { prepareProjectAttachment, type ProjectAttachment } from './agent-project-context.js';
 import { basename, dirname, join, sep } from 'node:path';
-import { IndexError, inspectComponent } from '@blockbase/core';
+import { IndexError, applyComponentEdit, inspectComponent, prepareComponentEdit } from '@blockbase/core';
 import { z } from 'zod';
 import {
   AgentSetupError, ModelUnavailable, PROBE_SETUP_TIMEOUT, UnsupportedCapability, buildAdapterEnv, classifyFailure, connectAgent,
@@ -16,6 +16,7 @@ import { buildDiagnostics, secretEnvironmentValues } from './agent-diagnostics.j
 import { CREDENTIALS_FILE, createKeyStore, keyStorageFromEnvironment, type KeyStore } from './agent-key-store.js';
 import { ALLOWED_MODES, createSettingsStore, isAllowedMode, validateInstructionText, type AdapterSettings, type SettingsStore } from './agent-settings.js';
 import { AgentAdaptationError, applyAgentAdaptation, destinationSchema, prepareAgentAdaptation, resolveDestination, type AgentDestination } from './agent-adaptation.js';
+import { editProposalId, editProposalIdSchema, editRefusal, type AgentEditOutcome, type AgentEditReview, type AgentEdits } from './agent-edit.js';
 import {
   agentContextSchema, agentInstructionsText, blockPinSchema, instructionsBoundary, requireRevisionFiles, resolveAgentContext,
   type AgentTurnContext, type BlockPin,
@@ -29,6 +30,7 @@ import { createPreferenceStore, selectPreferences, type PreferenceState, type Pr
 
 export type { ProjectAttachment } from './agent-project-context.js';
 export type { AdaptationReview, AdaptationOutcome } from './agent-adaptation.js';
+export type { AgentEditErrorCode, AgentEditOutcome, AgentEditReview } from './agent-edit.js';
 export type { AgentContextRequest, AgentTurnContext } from './agent-turn-context.js';
 export type { AgentToolActivity } from './agent-tool-evidence.js';
 export type { PersistenceState, StoredThread, StoredTurn, ThreadDestination, ThreadReference, ThreadSummary } from './agent-store.js';
@@ -122,6 +124,8 @@ type Session = {
   proposal?: { bundleId: string; block: BlockPin; destinationId: string };
   attachment?: { id: string; destinationId: string; project: ProjectAttachment };
   review?: Awaited<ReturnType<typeof prepareAgentAdaptation>>;
+  // `edits` is set only once the user has been sent the review of exactly these edits.
+  edit?: { proposalId: string; block: BlockPin; edits?: AgentEdits };
   disconnected: boolean;
   events: EventEnvelope[];
   subscribers: Set<ServerResponse>;
@@ -304,6 +308,7 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
       if (payload.reason !== 'completed') {
         session.proposal = undefined;
         session.review = undefined;
+        session.edit = undefined;
       }
       publish(session, turn, { type: 'turn.finished', payload });
     });
@@ -555,6 +560,9 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
               && context?.view === 'block' && context.destinationId && destinations.has(context.destinationId)) {
             session.proposal = { bundleId: event.payload.result.bundleId, block: context.block, destinationId: context.destinationId };
             session.review = undefined;
+          }
+          if (event.type === 'tool.finished' && event.payload.result?.kind === 'edit' && context?.view === 'block') {
+            session.edit = { proposalId: event.payload.result.proposalId, block: context.block };
           }
           record(active, event);
           publish(session, active, event);
@@ -851,6 +859,46 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
       }
       return;
     }
+    const editRoute = /^\/api\/agent\/v1\/sessions\/([a-f0-9-]+)\/edit\/(review|apply|cancel)$/.exec(path);
+    if (req.method === 'POST' && editRoute) {
+      const session = sessions.get(editRoute[1]);
+      if (!session || !authorized(req, session.token)) throw new HttpError(401, 'unauthorized');
+      const { proposalId } = await readBody(req, z.object({ proposalId: editProposalIdSchema }).strict());
+      if (session.disconnected || session.active || session.preparing) throw new HttpError(409, 'edit_busy');
+      const edit = session.edit;
+      if (!edit || edit.proposalId !== proposalId) throw new HttpError(409, 'edit_unavailable');
+      const input = { catalogRoot: catalog, ...edit.block };
+      session.preparing = true;
+      try {
+        if (editRoute[2] === 'cancel') {
+          session.edit = undefined;
+          await session.agent.discardEdit();
+          send(res, 200, { cancelled: true });
+        } else if (editRoute[2] === 'apply') {
+          if (!edit.edits) throw new HttpError(409, 'edit_unavailable');
+          session.edit = undefined;
+          try {
+            send(res, 200, await applyComponentEdit({ ...input, edits: edit.edits }) satisfies AgentEditOutcome);
+          } catch (error) {
+            const refused = editRefusal(error);
+            throw refused ? new HttpError(409, refused) : new HttpError(500, 'edit_failed_check_component');
+          }
+        } else {
+          // The file is model output. Its id must match the host's own component and revision.
+          const stored = await session.agent.readEdit();
+          if (!stored || editProposalId(edit.block, stored.edits) !== proposalId) throw new HttpError(409, 'edit_unavailable');
+          const prepared = await prepareComponentEdit({ ...input, edits: stored.edits }).catch((error: unknown) => {
+            throw new HttpError(409, editRefusal(error) ?? 'edit_unavailable');
+          });
+          if (session.disconnected) throw new HttpError(409, 'edit_unavailable');
+          edit.edits = stored.edits;
+          send(res, 200, { ...prepared, proposalId } satisfies AgentEditReview);
+        }
+      } finally {
+        session.preparing = false;
+      }
+      return;
+    }
     const route = /^\/api\/agent\/v1\/sessions\/([a-f0-9-]+)(?:\/(events|turns)(?:\/([a-f0-9-]+)\/cancel)?)?$/.exec(path);
     if (!route) throw new HttpError(404, 'unknown_route');
     const [, id, action, turnId] = route;
@@ -950,6 +998,7 @@ export async function startAgentHost(input: AgentHostOptions, browserSurface?: A
       session.attachment = undefined;
       session.proposal = undefined;
       session.review = undefined;
+      session.edit = undefined;
       const turn: Turn = {
         id: randomUUID(), cancelling: false, context: verified,
         ...(selected.length && { preferenceCount: selected.length }), ...(syntheticContext && { syntheticContext }),

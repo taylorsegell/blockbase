@@ -20,11 +20,13 @@ import {
 } from '@blockbase/contracts';
 import {
   AdaptationError,
+  ComponentEditError,
   countCatalogComponents,
   IndexError,
   inspectComponent,
   inspectProject,
   prepareComponentAdaptation,
+  prepareComponentEdit,
   ProjectInspectionError,
   revisionHash,
   searchComponents,
@@ -41,6 +43,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { prepareAgentAdaptation, type AgentDestination } from './agent-adaptation.js';
+import { componentEditSchema, writeEditProposal } from './agent-edit.js';
 import { blockPinSchema, requireRevisionFiles } from './agent-turn-context.js';
 import { catalogRevisionSchema } from './agent-tool-evidence.js';
 
@@ -175,7 +178,7 @@ function recoveryActions(error: unknown): ToolError['recoveryActions'] {
 }
 
 function errorCode(error: unknown): string {
-  if (error instanceof IndexError || error instanceof ProjectInspectionError || error instanceof AdaptationError || error instanceof ValidationError || error instanceof RemotePackageError) return error.code;
+  if (error instanceof IndexError || error instanceof ProjectInspectionError || error instanceof AdaptationError || error instanceof ValidationError || error instanceof RemotePackageError || error instanceof ComponentEditError) return error.code;
   if (error instanceof z.ZodError) return 'INVALID_INPUT';
   if (error instanceof SyntaxError) return 'INVALID_INPUT';
   if (error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT') return 'CATALOG_NOT_FOUND';
@@ -486,6 +489,25 @@ function registerTools(server: McpServer, options: McpServerOptions): void {
   });
 
   if (scoped) {
+    const selectionFile = options.catalogSelectionFile;
+    if (selectionFile) {
+      server.registerTool('propose_component_edit', {
+        description: 'Propose text replacements in the source files of the component the user selected. Nothing is saved: the user reviews the diff and approves it in the sidebar. '
+          + 'Edits apply in order. path is a source file path exactly as get_component_package returns it, and old_text must occur exactly once in that file. '
+          + 'A refusal returns one code: COMPONENT_NOT_SELECTED (no component is selected), EDIT_NOT_CURRENT (the selected revision is not the current one), '
+          + 'EDIT_PATH_NOT_ALLOWED (not an existing text file of this component; assets, demo.tsx and component.json cannot be changed), '
+          + 'EDIT_TEXT_NOT_MATCHED (old_text is missing or occurs more than once; include more surrounding text), EDIT_NO_CHANGE (the result equals the original), '
+          + 'EDIT_TOO_LARGE (too much text to review), EDIT_SOURCE_INVALID (the stored files are damaged), EDIT_HISTORY_UNAVAILABLE (the change could not be undone).',
+        inputSchema: componentEditSchema,
+      }, async ({ edits }) => {
+        try {
+          const selected = await selection();
+          if (!selected) return { isError: true, content: [{ type: 'text' as const, text: 'COMPONENT_NOT_SELECTED' }] };
+          const { files } = await prepareComponentEdit({ catalogRoot: catalogRoot(), componentId: selected.componentId, revisionId: selected.revisionId, edits });
+          return toolSuccess({ proposalId: await writeEditProposal(selectionFile, selected, edits), fileCount: files.length, requiresApproval: true });
+        } catch (error) { return failure(error); }
+      });
+    }
     const destinations = options.adaptationDestinations;
     if (!destinations?.length) return;
     server.registerTool('inspect_project', { description: 'Inspect the destination explicitly selected for this turn.', inputSchema: z.object({}).strict() }, async () => {

@@ -201,6 +201,13 @@ export async function adaptationAction<T>(
   return response.json();
 }
 
+export async function editAction<T>(session: AgentSession, action: 'review' | 'apply' | 'cancel', proposalId: string): Promise<T> {
+  const response = await request(`/${session.sessionId}/edit/${action}`, session.token, {
+    method: 'POST', body: JSON.stringify({ proposalId }),
+  });
+  return response.json();
+}
+
 export type ReviewedProject = { id: string; destinationId: string; project: import('@blockbase/mcp/agent-host').ProjectAttachment };
 
 export async function previewProject(session: AgentSession, destinationId: string, signal: AbortSignal): Promise<ReviewedProject> {

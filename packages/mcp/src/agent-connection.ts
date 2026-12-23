@@ -8,6 +8,7 @@ import { client, methods, ndJsonStream, PROTOCOL_VERSION } from '@agentclientpro
 
 import { z } from 'zod';
 import type { AgentDestination } from './agent-adaptation.js';
+import { deleteEditProposal, readEditProposal } from './agent-edit.js';
 import { createTail } from './agent-diagnostics.js';
 import { agentContextText, type AgentTurnContext } from './agent-turn-context.js';
 import { catalogToolError, catalogToolInput, catalogToolName, catalogToolResult, type AgentToolActivity } from './agent-tool-evidence.js';
@@ -383,9 +384,13 @@ export async function connectAgent(
         const staging = selectionFile + '.next';
         const selected = context?.view === 'block' ? { ...context.block, destinationId: context.destinationId } : null;
         allowProposal = destinations.some(({ id }) => selected?.destinationId === id);
+        await deleteEditProposal(selectionFile);
         await writeFile(staging, JSON.stringify(selected), { mode: 0o600 });
         await rename(staging, selectionFile);
       },
+      /** The edit the scoped tool proposed during the latest turn. Untrusted: the caller checks it again. */
+      readEdit: () => readEditProposal(selectionFile),
+      discardEdit: () => deleteEditProposal(selectionFile),
       /** Prompt parts: the context part, then the instructions block (only when given), then the user's text. */
       prompt(text: string, context?: AgentTurnContext, instructionsBlock?: string) {
         trackedTools.clear();

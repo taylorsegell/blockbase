@@ -217,6 +217,27 @@ test('a demo.tsx beside component.json is served as the preview and imports the 
   assert.match(await demo.text(), /\/revisions\/[0-9a-f]+\/original\//);
 });
 
+test('V1 a new revision gives the demo a new URL, and that demo imports the new revision', async () => {
+  const demoUrl = async () => {
+    const module = await (await fetch(`${base}/@id/__x00__virtual:blockbase-catalog?t=${Date.now()}`)).text();
+    return /"cmp_fixture_first-card": \(\) => import\("([^"]+demo\.tsx[^"]*)"/.exec(module)?.[1];
+  };
+  const before = await demoUrl();
+  assert.ok(before);
+  const source = join(dir, 'FirstCard.tsx');
+  await writeFile(source, 'export function FirstCard() { return <div>updated first card</div>; }\n');
+  const updated = await importSource(source, { catalogRoot, namespace: 'fixture', slug: 'first-card', displayName: 'FirstCard' });
+  const hash = updated.revisionId.slice('sha256:'.length);
+  const after = await until(async () => {
+    const url = await demoUrl();
+    return url?.includes(hash) ? url : null;
+  }, 'the new demo URL');
+  assert.notEqual(after, before);
+  const demo = await fetch(base + after);
+  assert.equal(demo.status, 200);
+  assert.match(await demo.text(), new RegExp(`/revisions/${hash}/original/FirstCard\\.tsx`));
+});
+
 test('an imported 21st.dev paste shows its demo on the catalog page and the demo resolves to the block', async () => {
   const pastePath = join(here, '..', '..', '..', 'packages', 'core', 'test', 'fixtures', 'twentyfirst', 'current-format.txt');
   const imported = await importPaste(await readFile(pastePath, 'utf8'), { catalogRoot, namespace: 'fixture' });
