@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, Box, CornerDownLeft, Library, Search, Terminal } from 'lucide-react';
+import { ArrowDown, ArrowUp, Box, CornerDownLeft, Layers, Library, Search, Tag, Terminal } from 'lucide-react';
 
 export type PaletteItem = {
   id: string;
   label: string;
   detail?: string;
   keywords?: string;
-  group: 'Actions' | 'Collections' | 'Blocks';
+  group: 'Actions' | 'Categories' | 'Tags' | 'Collections' | 'Blocks';
+  /** Listed only once something is typed. */
+  searchOnly?: boolean;
   run: () => void | Promise<string>;
+  /** Cmd or Ctrl with Enter or a click opens the item's full page instead. */
+  openPage?: () => void;
 };
 
 const groups = [
   { label: 'Actions', icon: Terminal },
+  { label: 'Categories', icon: Layers },
+  { label: 'Tags', icon: Tag },
   { label: 'Collections', icon: Library },
   { label: 'Blocks', icon: Box },
 ] as const;
@@ -27,10 +33,12 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
   const [notice, setNotice] = useState('');
   const noticeTimer = useRef<number>(undefined);
   const id = useId();
-  const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
+  const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+  const shortcut = `${modifier} K`;
 
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const matches = items.filter((item) => {
+    if (item.searchOnly && !terms.length) return false;
     const text = [item.label, item.keywords].join(' ').toLowerCase();
     return terms.every((term) => text.includes(term));
   });
@@ -71,9 +79,9 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
 
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
 
-  function activate(item: PaletteItem) {
+  function activate(item: PaletteItem, fullPage: boolean) {
     close();
-    const outcome = item.run();
+    const outcome = fullPage && item.openPage ? item.openPage() : item.run();
     if (outcome) {
       void outcome.then((message) => {
         window.clearTimeout(noticeTimer.current);
@@ -87,7 +95,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
     if (event.nativeEvent.isComposing || !active) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      activate(active);
+      activate(active, event.metaKey || event.ctrlKey);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -126,12 +134,12 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
             <input
               ref={inputRef}
               role="combobox"
-              aria-label="Search blocks, collections, and actions"
+              aria-label="Search blocks, categories, tags, collections, and actions"
               aria-autocomplete="list"
               aria-controls={`${id}-results`}
               aria-expanded="true"
               aria-activedescendant={active ? optionId(active) : undefined}
-              placeholder="Search blocks, collections, and actions"
+              placeholder="Search blocks, categories, tags, collections, and actions"
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
@@ -139,7 +147,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
                 if (listRef.current) listRef.current.scrollTop = 0;
               }}
               onKeyDown={onInputKey}
-              className="h-14 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              className="h-14 min-w-0 flex-1 text-ellipsis bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
             <button type="button" aria-label="Close command palette" onClick={close}
               className="rounded border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
@@ -157,7 +165,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
                   {groupItems.map((item) => (
                     <div key={item.id} id={optionId(item)} role="option" aria-selected={item === active}
                       onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => activate(item)}
+                      onClick={(event) => activate(item, event.metaKey || event.ctrlKey)}
                       className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground">
                       <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1 truncate">{item.label}</span>
@@ -168,10 +176,11 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
               );
             })}
           </div>
-          {!results.length && <p role="status" className="px-4 pb-5 text-sm text-muted-foreground">No matching blocks, collections, or actions.</p>}
+          {!results.length && <p role="status" className="px-4 pb-5 text-sm text-muted-foreground">No matching blocks, categories, tags, collections, or actions.</p>}
           <div className="flex items-center justify-end gap-4 border-t px-4 py-2.5 text-xs text-muted-foreground">
             <span className="flex items-center gap-1"><ArrowUp aria-hidden="true" className="size-3" /><ArrowDown aria-hidden="true" className="size-3" /> Move</span>
             <span className="flex items-center gap-1"><CornerDownLeft aria-hidden="true" className="size-3" /> Select</span>
+            <span className="flex items-center gap-1"><span>{modifier}</span><CornerDownLeft aria-hidden="true" className="size-3" /> Open block page</span>
           </div>
         </section>
       </dialog>

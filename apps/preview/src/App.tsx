@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { handoffText } from '@blockbase/contracts';
 import {
+  ChevronLeft,
+  ChevronRight,
   ChevronsDownUp,
   LayoutDashboard,
   Library,
@@ -9,9 +11,8 @@ import {
   PanelLeft,
   PanelLeftClose,
   Search,
-  Star,
   Sun,
-  X,
+  Tag,
 } from 'lucide-react';
 import blockbaseLogo from './blockbase-logo.svg';
 import { useTheme } from '@/components/theme-provider';
@@ -20,6 +21,11 @@ import { CatalogHome } from './components/CatalogHome';
 import { CollectionsHome } from './components/CollectionsHome';
 import { CollectionHome } from './components/CollectionHome';
 import { CollectionTabs } from './components/CollectionTabs';
+import { BlockCollectionControls } from './components/BlockCollectionControls';
+import { TagsHome } from './components/TagsHome';
+import { TagHome } from './components/TagHome';
+import { TagDialog, type TagDialogRequest } from './components/TagDialog';
+import { TagSuggestions } from './components/TagSuggestions';
 import { TagEditor } from './components/TagEditor';
 import { BlockHandoff, copyHandoff } from './components/BlockHandoff';
 import { CommandPalette, type PaletteItem } from './components/CommandPalette';
@@ -38,6 +44,8 @@ import { categoryLabel, categoryMark } from './components/category-mark';
 import { GenericBlock } from './render/GenericBlock';
 import { PreviewFrame } from './render/PreviewFrame';
 import { useLibrary } from './library/useLibrary';
+import { useHashRoute } from './hooks/useHashRoute';
+import { useTagTidy } from './hooks/useTagTidy';
 import { usePreviewLightbox } from './hooks/usePreviewLightbox';
 import { frameSrc } from './lib/lightbox-url';
 import { PreviewLightbox } from './components/PreviewLightbox';
@@ -52,12 +60,13 @@ import {
 } from './lib/buckets';
 import { brandLabel } from './lib/brand-label';
 import { blockSearchText, filterBlocks } from './lib/block-filter.ts';
-import type { CatalogEntry, Collection } from './library/types';
+import { groupChange, summarizeTags, tagFromRoute, tagHash, type TagSort } from './lib/tags';
+import type { CatalogEntry, Collection, TagChange } from './library/types';
 import './index.css';
 import './styles/jarvis-preview.css';
 import './styles/themes/index.css';
 
-type PreviewView = 'catalog' | 'collections' | 'collection';
+type PreviewView = 'catalog' | 'collections' | 'collection' | 'tags' | 'tag';
 type RemovedCollectionCard = {
   collectionId: string;
   collectionTitle: string;
@@ -73,12 +82,16 @@ type PreviewRoute = {
   blockRef: string;
   collectionId: string;
   category: string;
+  /** Normalized tag key (see `tagKey`). */
+  tag: string;
   /** Home-page bucket (brick, build, ...) to focus; unknown ids fall back to all buckets. */
   bucket: string;
 };
 
-const NO_ROUTE = { blockRef: '', collectionId: '', category: '', bucket: '' };
+const NO_ROUTE = { blockRef: '', collectionId: '', category: '', tag: '', bucket: '' };
 const AI_AVATARS_KEY = sectionKey('ai', 'avatars');
+/** Tags the command palette lists before anything is typed; search reaches the rest. */
+const PALETTE_TOP_TAGS = 8;
 
 // These blocks use the full viewport or interact with the document itself.
 const FRAMED_PREVIEW_IDS = new Set([
@@ -92,6 +105,8 @@ function routeFromHash(): PreviewRoute {
   const raw = window.location.hash.replace(/^#\/?/, '');
   if (!raw || raw === 'home') return { view: 'catalog', ...NO_ROUTE };
   if (raw === 'collections') return { view: 'collections', ...NO_ROUTE };
+  if (raw === 'tags') return { view: 'tags', ...NO_ROUTE };
+  if (raw.startsWith('tag/')) return { view: 'tag', ...NO_ROUTE, tag: tagFromRoute(raw) };
   if (raw.startsWith('collection/')) {
     return { view: 'collection', ...NO_ROUTE, collectionId: decodeURIComponent(raw.slice('collection/'.length)) };
   }
@@ -117,6 +132,10 @@ function openCatalog() {
 
 function openCollections() {
   window.location.hash = 'collections';
+}
+
+function openTags() {
+  window.location.hash = 'tags';
 }
 
 function openBlock(componentId: string) {
@@ -155,12 +174,29 @@ function tabClass(selected: boolean) {
 
 const SHOW_SIDEBAR_BUTTON_ID = 'preview-show-sidebar';
 const HIDE_SIDEBAR_BUTTON_ID = 'preview-hide-sidebar';
+/** Just past the sidebar group's 300ms open transition. */
+const SIDEBAR_REVEAL_MS = 340;
+const PAGE_LINK_CLASS =
+  'inline-flex min-h-6 items-center gap-1 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
+
+/** Scrolls only the sidebar, never the page, and only when the current row is out of view. */
+function revealCurrentRow(scroller: HTMLElement | null) {
+  const row = scroller?.querySelector('[aria-current="page"]');
+  if (!scroller || !row) return;
+  const view = scroller.getBoundingClientRect();
+  const { top, bottom, height } = row.getBoundingClientRect();
+  if (!height) return;
+  if (top < view.top) scroller.scrollTop -= view.top - top + 8;
+  else if (bottom > view.bottom) scroller.scrollTop += bottom - view.bottom + 8;
+}
 
 export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const [selectedTag, setSelectedTag] = useState<string | undefined>();
-  const [route, setRoute] = useState(routeFromHash);
+  const [tagQuery, setTagQuery] = useState('');
+  const [tagSort, setTagSort] = useState<TagSort>('count');
+  const { route, scrollRef, push: pushRoute } = useHashRoute(routeFromHash);
+  const sidebarScrollRef = useRef<HTMLDivElement>(null);
   // On phones the rail stacks above the stage; start it closed so the catalog leads.
   const [sidebarOpen, setSidebarOpen] = useState(
     () => !window.matchMedia('(max-width: 767px)').matches,
@@ -179,7 +215,10 @@ export function App() {
   const undoRemovalRef = useRef<HTMLButtonElement>(null);
   const { colorTheme, mode, setMode } = useTheme();
   const dark = mode === 'dark';
-  const { entries, state, error, saveTags, collectionOp } = useLibrary();
+  const { entries, state, error, saveTags, collectionOp, refresh } = useLibrary();
+  const tagTidy = useTagTidy({ active: route.view === 'tags' || route.view === 'tag', entries, refresh });
+  const [tagDialog, setTagDialog] = useState<TagDialogRequest | null>(null);
+  const tagOpener = useRef<HTMLElement | null>(null);
   const catalogBlocks = useMemo(() => (entries ?? []).map(placeEntry), [entries]);
   const loading = entries === null;
   const known = useMemo(() => new Set(catalogBlocks.map((b) => b.componentId)), [catalogBlocks]);
@@ -199,24 +238,15 @@ export function App() {
   const atCollections = view === 'collections';
 
   useEffect(() => {
-    const onHash = () => setRoute(routeFromHash());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-
-  useEffect(() => {
-    const eagleEyeRoute =
-      (active?.category ?? route.category) === EAGLE_EYE_AVATAR_CATEGORY;
-    if (!active && !eagleEyeRoute) return;
-    const bucket = active ? bucketOf(active) : 'ai';
-    const category = active?.category ?? route.category;
+    if (!active) return;
+    const bucket = bucketOf(active);
     setSectionOpen((open) => ({
       ...open,
       [bucketKey(bucket)]: true,
-      [sectionKey(bucket, category)]: true,
-      ...(eagleEyeRoute ? { [AI_AVATARS_KEY]: true } : {}),
+      [sectionKey(bucket, active.category)]: true,
+      ...(active.category === EAGLE_EYE_AVATAR_CATEGORY ? { [AI_AVATARS_KEY]: true } : {}),
     }));
-  }, [active, route.category]);
+  }, [active]);
 
   useEffect(() => {
     if (!route.bucket) return;
@@ -245,8 +275,8 @@ export function App() {
   }, []);
 
   const filtered = useMemo(
-    () => filterBlocks(catalogBlocks, { query, tag: selectedTag }),
-    [catalogBlocks, query, selectedTag],
+    () => filterBlocks(catalogBlocks, { query }),
+    [catalogBlocks, query],
   );
 
   // Bucket first (brick, build, creation, others, imported), then category
@@ -275,17 +305,40 @@ export function App() {
   }, []);
   const grouped = useMemo(() => groupBlocks(filtered), [filtered, groupBlocks]);
   const homeShelves = useMemo(() => groupBlocks(catalogBlocks), [catalogBlocks, groupBlocks]);
+  // The sidebar row for the open category page, inside its (first) bucket.
+  const currentSection = route.category
+    ? homeShelves.find((shelf) => shelf.category === route.category)?.key
+    : undefined;
+  useEffect(() => {
+    if (!currentSection) return;
+    const bucket = currentSection.slice(0, currentSection.indexOf(':'));
+    setSectionOpen((open) => ({
+      ...open,
+      [bucketKey(bucket)]: true,
+      ...(route.category === EAGLE_EYE_AVATAR_CATEGORY ? { [AI_AVATARS_KEY]: true } : {}),
+    }));
+  }, [currentSection, route.category]);
+  useEffect(() => {
+    if (!currentSection || !sidebarOpen) return;
+    const reveal = () => revealCurrentRow(sidebarScrollRef.current);
+    const frame = window.requestAnimationFrame(reveal);
+    // Once more after a collapsed group has finished opening.
+    const timer = window.setTimeout(reveal, SIDEBAR_REVEAL_MS);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [currentSection, sidebarOpen]);
   const groupedBuckets = useMemo(
     () => [...new Set(grouped.map((group) => group.bucket))].sort(compareBuckets),
     [grouped],
   );
-  const filtering = query.trim().length > 0 || Boolean(selectedTag);
+  const filtering = query.trim().length > 0;
   const anySectionOpen =
     groupedBuckets.some((bucket) => sectionOpen[bucketKey(bucket)] ?? true) ||
     grouped.some(({ key }) => sectionOpen[key] ?? filtering);
   const favorites = state.collections.find((collection) => collection.id === 'favorites');
   const starred = Boolean(active && favorites?.slugs.includes(active.slug));
-  const starDisabled = !writable || !active;
   const collections = useMemo(
     () => state.collections.map((collection) => ({ ...collection, title: brandLabel(collection.title) })),
     [state.collections],
@@ -311,6 +364,17 @@ export function App() {
       return block ? [block] : [];
     });
   }, [activeCollection, catalogBlocks]);
+  const tags = useMemo(() => summarizeTags(catalogBlocks), [catalogBlocks]);
+  const activeTag = route.tag ? tags.find((tag) => tag.key === route.tag) : undefined;
+  /** A category's blocks in the order its page lists them. */
+  const categoryBlocksOf = (category: string) =>
+    catalogBlocks
+      .filter((block) => block.category === category)
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const siblings = active ? categoryBlocksOf(active.category) : [];
+  const activeAt = siblings.findIndex((block) => block.componentId === active?.componentId);
+  const previousBlock = siblings[activeAt - 1];
+  const nextBlock = siblings[activeAt + 1];
   // Lightbox order for a fresh tab or shared link: the hash route's unfiltered list.
   const getFallbackIds = () => {
     const current = routeFromHash();
@@ -322,18 +386,24 @@ export function App() {
         return block ? [block.componentId] : [];
       });
     }
+    if (current.view === 'tag') {
+      return tags.find((tag) => tag.key === current.tag)?.blocks.map((block) => block.componentId) ?? [];
+    }
     if (current.view === 'catalog' && current.category) {
-      return catalogBlocks
-        .filter((b) => b.category === current.category)
-        .sort((a, b) => a.displayName.localeCompare(b.displayName))
-        .map((b) => b.componentId);
+      return categoryBlocksOf(current.category).map((block) => block.componentId);
     }
     return [];
   };
   const lightbox = usePreviewLightbox({ ready: !loading, known, getFallbackIds });
   const openLightbox = (componentId: string, orderedIds: string[]) =>
     lightbox.open(componentId, orderedIds, `Open ${entriesById.get(componentId)?.displayName ?? ''}`);
+  /** Open a block the way its card does: on its category page, with that page's neighbors. */
+  const previewBlock = (block: CatalogEntry) => {
+    if (route.category !== block.category) pushRoute(`#category/${encodeURIComponent(block.category)}`);
+    openLightbox(block.componentId, categoryBlocksOf(block.category).map((item) => item.componentId));
+  };
   const showCollectionsNav = view === 'collections' || view === 'collection';
+  const showTags = view === 'tags' || view === 'tag';
   const agentView = useMemo<CatalogAgentView>(() => {
     const details = { theme: `${colorTheme}-${mode}`, collectionId: activeCollection?.id };
     if (active) return {
@@ -344,7 +414,9 @@ export function App() {
         details: { ...details, preview: active.hasDemo ? 'demo' : 'component' },
       },
     };
-    return { context: route.blockRef ? null : { view, details } };
+    // The agent contract has no tag views; to it these pages are the catalog.
+    const agentPage = view === 'tags' || view === 'tag' ? 'catalog' : view;
+    return { context: route.blockRef ? null : { view: agentPage, details } };
   }, [active, activeCollection?.id, colorTheme, mode, route.blockRef, view]);
 
 
@@ -365,14 +437,14 @@ export function App() {
     });
   };
 
-  const toggleFavorite = useCallback(async () => {
-    if (!active || !favorites || !writable) return false;
+  const toggleFavorite = useCallback(async (block: CatalogEntry) => {
+    if (!favorites || !writable) return false;
     return collectionOp({
-      op: favorites.slugs.includes(active.slug) ? 'remove' : 'add',
+      op: favorites.slugs.includes(block.slug) ? 'remove' : 'add',
       id: 'favorites',
-      slug: active.slug,
+      slug: block.slug,
     });
-  }, [active, collectionOp, favorites, writable]);
+  }, [collectionOp, favorites, writable]);
 
   const moveCollectionSlug = useCallback(
     (itemSlug: string, direction: 'up' | 'down') => {
@@ -399,6 +471,7 @@ export function App() {
       setEditingMembership(true);
       const saved = await collectionOp({ op: 'remove', id: activeCollection.id, slug: block.slug });
       if (saved) {
+        tagTidy.clearNotice();
         setRemovedCard({
           collectionId: activeCollection.id,
           collectionTitle: activeCollection.title,
@@ -409,7 +482,7 @@ export function App() {
       }
       setEditingMembership(false);
     },
-    [activeCollection, collectionOp, editingMembership, writable],
+    [activeCollection, collectionOp, editingMembership, tagTidy.clearNotice, writable],
   );
 
   const undoCollectionRemoval = async () => {
@@ -427,6 +500,42 @@ export function App() {
       undoRemovalRef.current?.focus({ preventScroll: true });
     }
   }, [editingMembership, removedCard]);
+
+  const canEditTags = writable && tagTidy.supported;
+
+  const openTagDialog = (request: TagDialogRequest, opener: HTMLElement) => {
+    tagOpener.current = opener;
+    setTagDialog(request);
+  };
+
+  /** Back to the button that opened the dialog, or to the page heading when its row is gone. */
+  const restoreTagFocus = () => {
+    window.requestAnimationFrame(() => {
+      const opener = tagOpener.current;
+      const target = opener?.isConnected ? opener : document.querySelector<HTMLElement>('main h1');
+      target?.focus({ preventScroll: true });
+    });
+  };
+
+  const closeTagDialog = () => {
+    setTagDialog(null);
+    restoreTagFocus();
+  };
+
+  const applyTagEdit = async (change: TagChange) => {
+    const page = route.tag ? window.location.hash : undefined;
+    await tagTidy.apply(change, page);
+    setRemovedCard(null);
+    if (page) pushRoute(change.kind === 'delete' ? '#tags' : tagHash(change.target));
+    closeTagDialog();
+  };
+
+  const undoTagEdit = async () => {
+    const page = tagTidy.notice?.undoHash;
+    if (!await tagTidy.undo()) return;
+    if (page && window.location.hash !== page) pushRoute(page);
+    restoreTagFocus();
+  };
 
   const startCreateCollection = useCallback(() => {
     setCreatingCollection(true);
@@ -451,13 +560,13 @@ export function App() {
   }, [collectionDraft, collectionOp, writable]);
 
   const changeCollectionMembership = useCallback(
-    (value: string) => {
-      if (!writable || !active) return;
+    (block: CatalogEntry, value: string) => {
+      if (!writable) return;
       const [action, collectionId] = value.split(':');
       if ((action !== 'add' && action !== 'remove') || !collectionId) return;
-      void collectionOp({ op: action, id: collectionId, slug: active.slug });
+      void collectionOp({ op: action, id: collectionId, slug: block.slug });
     },
-    [active, collectionOp, writable],
+    [collectionOp, writable],
   );
 
   const deleteNamedCollection = useCallback(async () => {
@@ -468,7 +577,9 @@ export function App() {
   }, [activeCollection, collectionOp, writable]);
 
   const paletteItems: PaletteItem[] = [
+    { id: 'open-home', group: 'Actions', label: 'Home', run: goHome },
     { id: 'open-collections', group: 'Actions', label: 'Open collections', run: openCollections },
+    { id: 'open-tags', group: 'Actions', label: 'Open tags', run: openTags },
   ];
   if (active) {
     paletteItems.push(
@@ -481,16 +592,30 @@ export function App() {
         run: async () => await copyHandoff(handoffText(active), active.componentId) ? 'Copied commands' : 'Copy failed',
       },
     );
-    if (!starDisabled && favorites) {
+    if (writable && favorites) {
       const label = starred ? 'Remove from Favorites' : 'Add to Favorites';
       paletteItems.push({
         id: 'toggle-favorite', group: 'Actions', label, detail: active.displayName,
-        run: async () => await toggleFavorite()
+        run: async () => await toggleFavorite(active)
           ? starred ? 'Removed from Favorites' : 'Added to Favorites'
           : 'Could not update Favorites',
       });
     }
   }
+  for (const shelf of homeShelves) {
+    paletteItems.push({
+      id: `category-${shelf.key}`, group: 'Categories', label: shelf.label,
+      detail: `${bucketHeading(shelf.bucket)} · ${shelf.blocks.length} ${shelf.blocks.length === 1 ? 'block' : 'blocks'}`,
+      keywords: `${shelf.category} ${bucketHeading(shelf.bucket)}`, run: () => openCategory(shelf.category),
+    });
+  }
+  tags.forEach((tag, index) => {
+    paletteItems.push({
+      id: `tag-${encodeURIComponent(tag.key)}`, group: 'Tags', label: tag.label,
+      detail: `${tag.blocks.length} ${tag.blocks.length === 1 ? 'block' : 'blocks'}`,
+      searchOnly: index >= PALETTE_TOP_TAGS, run: () => { window.location.hash = tagHash(tag.key); },
+    });
+  });
   for (const collection of sidebarCollections) {
     paletteItems.push({
       id: `collection-${collection.id}`, group: 'Collections', label: collection.title,
@@ -501,7 +626,8 @@ export function App() {
     paletteItems.push({
       id: `block-${block.componentId}`, group: 'Blocks', label: block.displayName,
       detail: `${categoryLabel(block.category)} · ${brandLabel(block.namespace)} · ${block.slug}`,
-      keywords: `${blockSearchText(block)} ${block.componentId}`, run: () => openBlock(block.componentId),
+      keywords: `${blockSearchText(block)} ${block.componentId}`, run: () => previewBlock(block),
+      openPage: () => openBlock(block.componentId),
     });
   }
 
@@ -573,6 +699,14 @@ export function App() {
           >
             Collections
           </button>
+          <button
+            type="button"
+            aria-current={showTags ? 'page' : undefined}
+            className={tabClass(showTags)}
+            onClick={openTags}
+          >
+            Tags
+          </button>
         </nav>
         <div className="ml-auto flex items-center gap-2">
           {restoreAgent ? (
@@ -625,35 +759,19 @@ export function App() {
         </div>
         <div id="sidebar-catalog-panel" className="flex min-h-0 flex-1 flex-col">
           <div className="px-3">
-            {view === 'catalog' ? (
+            {!showCollectionsNav ? (
               <label className="sidebar-nav-row group mt-2 flex items-center gap-2.5 rounded-[6px] px-2.5 py-[7px] text-muted-foreground transition-colors focus-within:bg-foreground/5 focus-within:text-foreground hover:bg-foreground/5">
                 <Search aria-hidden={true} strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground/80" />
                 <input
                   ref={searchRef}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  aria-label="Filter blocks"
-                  placeholder="Filter blocks"
+                  aria-label="Filter sidebar"
+                  placeholder="Filter sidebar"
                   className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
                 />
                 <SidebarKbd>/</SidebarKbd>
               </label>
-            ) : null}
-            {view === 'catalog' && selectedTag ? (
-              <div className="mt-1 flex px-1">
-                <span className="inline-flex max-w-full items-center gap-1 rounded-full border bg-foreground/[0.04] py-0.5 ps-2.5 pe-1 text-xs text-foreground">
-                  <span className="text-muted-foreground">Tag</span>
-                  <span className="truncate font-medium">{brandLabel(selectedTag)}</span>
-                  <button
-                    type="button"
-                    aria-label={`Clear tag filter: ${brandLabel(selectedTag)}`}
-                    onClick={() => setSelectedTag(undefined)}
-                    className="rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <X aria-hidden={true} className="size-3" />
-                  </button>
-                </span>
-              </div>
             ) : null}
             <div className="mt-0.5 flex flex-col gap-0.5">
               <SidebarItem
@@ -669,9 +787,16 @@ export function App() {
                 active={view === 'collections'}
                 onSelect={openCollections}
               />
+              <SidebarItem
+                icon={Tag}
+                title="Tags"
+                badge={tags.length}
+                active={showTags}
+                onSelect={openTags}
+              />
             </div>
           </div>
-          <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4">
+          <div ref={sidebarScrollRef} className="mt-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4">
             {showCollectionsNav ? (
               <SidebarGroup heading="Collections">
                 <CollectionTabs
@@ -702,15 +827,6 @@ export function App() {
                     Clear search
                   </button>
                 ) : null}
-                {selectedTag ? (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTag(undefined)}
-                    className="rounded-md border px-2.5 py-1 text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    Clear tag filter
-                  </button>
-                ) : null}
               </div>
             ) : (
               <nav aria-label="Block catalog" className="flex flex-col gap-4">
@@ -736,14 +852,9 @@ export function App() {
                             badge={categoryBlocks.length}
                             expanded={isSectionOpen(key)}
                             onExpandedChange={(expanded) => setSectionExpanded(key, expanded)}
+                            active={key === currentSection}
+                            onSelect={() => openCategory(category)}
                           >
-                            {isEagleEye ? (
-                              <SidebarLeaf
-                                title="View all"
-                                active={route.category === category}
-                                onSelect={() => openCategory(category)}
-                              />
-                            ) : null}
                             {categoryBlocks.map((block) => (
                               <SidebarLeaf
                                 key={block.componentId}
@@ -775,7 +886,7 @@ export function App() {
           </div>
         </div>
         <SidebarFooter>
-          {view === 'catalog' ? (
+          {!showCollectionsNav ? (
             <SidebarItem
               icon={ChevronsDownUp}
               title="Collapse all"
@@ -800,7 +911,7 @@ export function App() {
         ) : atHome ? (
           <>
             {workspaceHeader}
-            <div className="min-h-0 flex-1 overflow-auto bg-background">
+            <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto bg-background">
               <CatalogHome
                 total={catalogBlocks.length}
                 shelves={homeShelves}
@@ -817,7 +928,7 @@ export function App() {
         ) : atCollections ? (
           <>
             {workspaceHeader}
-            <div className="min-h-0 flex-1 overflow-auto bg-background">
+            <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto bg-background">
               <CollectionsHome
                 collections={sidebarCollections}
                 blockNames={blockNames}
@@ -836,56 +947,63 @@ export function App() {
           <>
             {workspaceHeader}
             <header className="shrink-0 border-b bg-background px-4 py-6 sm:px-10">
-              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-                <div className="flex min-w-0 items-start gap-3">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-xl leading-none font-semibold tracking-[-0.02em]">
-                      {active.displayName}
-                    </h2>
-                    <p className="mt-2 truncate text-sm text-muted-foreground">
-                      {categoryLabel(active.category)}
-                      {active.bucket ? ` · ${active.bucket}` : ''}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void toggleFavorite()}
-                    disabled={starDisabled}
-                    aria-pressed={starred}
-                    aria-label={starred ? 'Remove from favorites' : 'Add to favorites'}
-                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                  >
-                    <Star className={`size-3.5 ${starred ? 'fill-current' : ''}`} />
-                  </button>
-                  <select
-                    aria-label="Collections"
-                    value=""
-                    disabled={!writable}
-                    onChange={(event) => {
-                      changeCollectionMembership(event.target.value);
-                      event.target.value = '';
-                    }}
-                    className="h-8 max-w-[11rem] rounded-md border bg-background px-2 text-[0.6875rem] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus:border-ring focus:ring-1 focus:ring-ring disabled:pointer-events-none disabled:opacity-40"
-                  >
-                    <option value="" disabled>
-                      Manage collections…
-                    </option>
-                    {collections.map((collection) => {
-                      const member = collection.slugs.includes(active.slug);
-                      return (
-                        <option
-                          key={collection.id}
-                          value={`${member ? 'remove' : 'add'}:${collection.id}`}
-                        >
-                          {member
-                            ? `Remove from ${collection.title}`
-                            : `Add to ${collection.title}`}
-                        </option>
-                      );
-                    })}
-                  </select>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[0.8125rem]">
+                <nav aria-label="Breadcrumb" className="min-w-0">
+                  <ol className="flex flex-wrap items-center gap-x-2">
+                    <li>
+                      <a href="#home" className={PAGE_LINK_CLASS}>Catalog</a>
+                    </li>
+                    <li className="flex items-center gap-x-2">
+                      <span aria-hidden="true" className="text-muted-foreground">/</span>
+                      <a href={`#category/${encodeURIComponent(active.category)}`} className={PAGE_LINK_CLASS}>
+                        {categoryLabel(active.category)}
+                      </a>
+                    </li>
+                    <li className="flex min-w-0 items-center gap-x-2">
+                      <span aria-hidden="true" className="text-muted-foreground">/</span>
+                      <span aria-current="page" className="min-w-0 break-words">{active.displayName}</span>
+                    </li>
+                  </ol>
+                </nav>
+                {previousBlock || nextBlock ? (
+                  <nav aria-label={`Blocks in ${categoryLabel(active.category)}`} className="flex items-center gap-4">
+                    {previousBlock ? (
+                      <a
+                        href={`#block/${encodeURIComponent(previousBlock.componentId)}`}
+                        aria-label={`Previous block: ${previousBlock.displayName}`}
+                        title={previousBlock.displayName}
+                        className={PAGE_LINK_CLASS}
+                      >
+                        <ChevronLeft aria-hidden="true" className="size-3.5" />
+                        Previous
+                      </a>
+                    ) : null}
+                    {nextBlock ? (
+                      <a
+                        href={`#block/${encodeURIComponent(nextBlock.componentId)}`}
+                        aria-label={`Next block: ${nextBlock.displayName}`}
+                        title={nextBlock.displayName}
+                        className={PAGE_LINK_CLASS}
+                      >
+                        Next
+                        <ChevronRight aria-hidden="true" className="size-3.5" />
+                      </a>
+                    ) : null}
+                  </nav>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                <h2 className="min-w-0 truncate text-xl leading-tight font-semibold tracking-[-0.02em]">
+                  {active.displayName}
+                </h2>
+                <div className="flex min-w-0 items-center gap-2">
+                  <BlockCollectionControls
+                    block={active}
+                    collections={collections}
+                    writable={writable}
+                    onToggleFavorite={(block) => void toggleFavorite(block)}
+                    onChangeMembership={changeCollectionMembership}
+                  />
                   <span
                     className="inline-flex size-8 min-w-fit min-h-8 items-center justify-center rounded-md border px-2 font-mono text-[0.6875rem] text-muted-foreground"
                     style={{ boxSizing: 'border-box' }}
@@ -900,9 +1018,11 @@ export function App() {
               <TagEditor
                 tags={active.tags}
                 disabled={!writable}
-                onFilterTag={(tag) => setSelectedTag(tag)}
                 onChange={(tags) => {
-                  void saveTags(active.componentId, tags);
+                  void saveTags(active.componentId, tags, (redirects) => {
+                    setRemovedCard(null);
+                    tagTidy.showRedirects(redirects);
+                  });
                 }}
               />
             </header>
@@ -914,7 +1034,7 @@ export function App() {
                 title={`${active.displayName} preview`}
               />
             ) : (
-              <div className="preview-canvas min-h-0 flex-1 overflow-auto">
+              <div ref={scrollRef} className="preview-canvas min-h-0 flex-1 overflow-auto">
                 <div
                   className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10"
                   data-jarvis-preview={active.category === 'jarvis' && active.slug !== 'jarvis-chat-shell' ? '' : undefined}
@@ -926,10 +1046,60 @@ export function App() {
               </div>
             )}
           </>
+        ) : view === 'tags' ? (
+          <>
+            {workspaceHeader}
+            <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto bg-background">
+              <TagsHome
+                tags={tags}
+                query={tagQuery}
+                sort={tagSort}
+                onQueryChange={setTagQuery}
+                onSortChange={setTagSort}
+                onEdit={canEditTags ? (tag, opener) => openTagDialog({ tag }, opener) : undefined}
+                suggestions={canEditTags && tagTidy.audit ? (
+                  <TagSuggestions
+                    audit={tagTidy.audit}
+                    busy={tagTidy.busy}
+                    onApply={(group, opener) => openTagDialog({ change: groupChange(group) }, opener)}
+                    onDismiss={(group) => {
+                      setRemovedCard(null);
+                      tagOpener.current = null;
+                      void tagTidy.dismiss(group).then(restoreTagFocus);
+                    }}
+                  />
+                ) : undefined}
+              />
+            </div>
+          </>
+        ) : view === 'tag' ? (
+          <>
+            {workspaceHeader}
+            <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto bg-background">
+              {activeTag ? (
+                <TagHome
+                  key={activeTag.key}
+                  tag={activeTag}
+                  onOpen={openLightbox}
+                  onEdit={canEditTags ? (tag, opener) => openTagDialog({ tag }, opener) : undefined}
+                />
+              ) : (
+                <div className="catalog-home min-h-full bg-background px-8 pb-16 pt-6 sm:px-10">
+                  <h1 className="text-xl font-semibold tracking-[-0.02em]">Tag not found</h1>
+                  <a
+                    href="#tags"
+                    className="mt-6 inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    Back to all tags
+                  </a>
+                </div>
+              )}
+            </div>
+          </>
         ) : view === 'collection' ? (
           <>
             {workspaceHeader}
-            <div className="min-h-0 flex-1 overflow-auto bg-background">
+            <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto bg-background">
               {activeCollection ? (
                 <CollectionHome
                   collection={activeCollection}
@@ -986,10 +1156,40 @@ export function App() {
             Dismiss
           </button>
         </div>
+      ) : tagTidy.notice ? (
+        <div className="preview-toast fixed inset-x-4 z-50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md sm:left-auto sm:max-w-md">
+          <span role="status" className="min-w-0 break-words">{tagTidy.notice.message}</span>
+          {tagTidy.notice.commit ? (
+            <button
+              type="button"
+              disabled={tagTidy.busy}
+              onClick={() => void undoTagEdit()}
+              className="rounded-md border px-2.5 py-1 font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+            >
+              Undo
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={tagTidy.busy}
+            onClick={tagTidy.clearNotice}
+            className="rounded-md px-2.5 py-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+      {tagDialog ? (
+        <TagDialog request={tagDialog} tags={tags} busy={tagTidy.busy} onApply={applyTagEdit} onClose={closeTagDialog} />
       ) : null}
       {lightbox.openId && entriesById.get(lightbox.openId) ? (
         <PreviewLightbox
           entriesById={entriesById}
+          collections={collections}
+          writable={writable}
+          error={error}
+          onToggleFavorite={(block) => void toggleFavorite(block)}
+          onChangeMembership={changeCollectionMembership}
           openId={lightbox.openId}
           order={lightbox.order}
           onStep={lightbox.step}

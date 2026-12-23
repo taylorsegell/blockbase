@@ -1,0 +1,289 @@
+.ark-home {
+  min-height: 100vh;
+  padding: 32px clamp(18px, 3vw, 56px) 64px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  container-type: inline-size;
+
+  h1 {
+    font-size: 44px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -.045em;
+  }
+
+  h1 span { color: var(--text-3); font-weight: 400; }
+  a { display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--text-2); }
+  a:hover { color: var(--accent-text); }
+
+  h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin: 32px 0 14px;
+    font-size: 23px;
+    font-weight: 600;
+    letter-spacing: -.025em;
+  }
+
+  h2 span { color: var(--text-2); font-size: 14px; font-weight: 400; letter-spacing: normal; }
+
+  .shelf-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  [data-slot="arkitect-card"] {
+    display: flex;
+    position: relative;
+    overflow: hidden;
+    text-align: left;
+    cursor: pointer;
+    min-height: 168px;
+    padding: 21px;
+  }
+
+  .shelf-copy { display: flex; flex-direction: column; align-items: start; width: 56%; z-index: 1; }
+  [data-slot="arkitect-card-title"] { font-size: 22px; line-height: 1.15; overflow-wrap: anywhere; }
+  [data-slot="arkitect-card-description"] { margin: 5px 0 20px; font-size: 14px; }
+  .shelf-copy svg { margin-top: auto; color: var(--text-2); }
+  .shelf-art { position: absolute; width: 44%; height: 100%; right: 2%; top: 0; }
+  button:focus-visible { outline: 2px solid var(--accent-brand); outline-offset: 3px; }
+  button:is(:hover,:focus-visible) .shelf-copy svg { color: var(--accent-brand); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .shelf-art { transition: scale 240ms ease; }
+    button:is(:hover,:focus-visible) .shelf-art { scale: 1.07; }
+  }
+
+  @container (width < 690px) {
+    .shelf-grid { grid-template-columns: 1fr; }
+  }
+
+  @container (width > 1220px) {
+    .shelf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+}
+
+/* Category, collections and collection pages in the same Arkitect dress as the
+   home. They keep HairlineGrid (hover previews, card tools, favorites sizes)
+   and restyle its cells as Arkitect cards. */
+.ark-page {
+  --hairline: var(--arkitect-card-edge);
+  min-height: 100%;
+  padding: 32px clamp(18px, 3vw, 56px) 64px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+
+  .ark-mast {
+    font-size: 44px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -.04em;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+
+  .ark-mast span { color: var(--text-3); font-weight: 400; }
+
+  .gallery-back { margin-bottom: 18px; font-size: 13px; color: var(--text-2); }
+  .gallery-back:is(:hover, :focus-visible) { color: var(--accent-text); }
+  .gallery-back:focus-visible { outline: 2px solid var(--accent-brand); outline-offset: 3px; border-radius: 2px; }
+
+  .category-sibling { color: var(--text-2); }
+  a.category-sibling:hover { color: var(--accent-text); }
+  .category-sibling[aria-current] { background: var(--inset); color: var(--text); }
+  .category-sibling:focus-visible { box-shadow: none; outline: 2px solid var(--accent-brand); outline-offset: 3px; }
+
+  .catalog-filter-bar { margin-top: 20px; }
+
+  .tag-controls { margin-top: 20px; }
+
+  .tag-row {
+    border-color: var(--arkitect-card-edge);
+    border-radius: var(--arkitect-radius-field);
+    background: var(--surface);
+    transition: border-color var(--transition-control);
+  }
+
+  .tag-row:hover { border-color: var(--border-strong); background: var(--surface); }
+  .tag-row:focus-visible { outline-color: var(--accent-brand); outline-offset: 3px; }
+  .tag-row-count, .tag-row-detail { color: var(--text-2); }
+  .tag-row-edit { color: var(--text-2); }
+  .tag-row-edit:hover { background: var(--inset); color: var(--text); }
+  .tag-row-edit:focus-visible { outline-color: var(--accent-brand); }
+  .tag-suggestions-list, .tag-suggestion { border-color: var(--border); }
+
+  /* Blockbase's shadcn `accent` is a quiet hover fill; Arkitect's is the brand orange. */
+  .hover\:bg-accent:hover,
+  .aria-pressed\:bg-accent[aria-pressed="true"] { background-color: var(--inset); }
+
+  .ark-create {
+    max-width: 40rem;
+    margin-top: 24px;
+
+    label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+  }
+
+  .hairline-grid,
+  .catalog-filter-bar + .hairline-grid,
+  .catalog-home-mast + .hairline-grid {
+    gap: 14px;
+    margin-top: 28px;
+    padding: 0;
+  }
+
+  .hairline-grid:not(.favorites-grid) {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  }
+
+  .hairline-cell {
+    min-width: 0;
+    margin: 0;
+    border: 1px solid var(--arkitect-card-edge);
+    border-radius: var(--arkitect-radius-card);
+    background: var(--surface);
+    box-shadow: var(--shadow-surface);
+    transition: border-color var(--transition-control);
+  }
+
+  .hairline-cell:is(:hover, :focus-within) { border-color: var(--border-strong); }
+
+  .hairline-cross,
+  .hairline-tile::before { display: none; }
+
+  .hairline-tile {
+    min-height: 132px;
+    padding: 20px 21px;
+    border-radius: inherit;
+  }
+
+  .hairline-cell:has(.hairline-tools) .hairline-tile { padding-bottom: 52px; }
+  .hairline-tile:focus-visible { outline: 2px solid var(--accent-brand); outline-offset: 3px; }
+  .hover-preview { border-radius: inherit; }
+
+  /* The same open-arrow the home cards carry; it warms to the accent on hover. */
+  .hairline-grid:not(.hairline-previews) .hairline-tile::after {
+    content: '';
+    position: absolute;
+    top: 20px;
+    right: 18px;
+    width: 18px;
+    height: 18px;
+    background: var(--text-3);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7h10v10M7 17 17 7'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: background-color var(--transition-control);
+  }
+
+  .hairline-grid:not(.hairline-previews) .hairline-tile:is(:hover, :focus-visible)::after { background: var(--accent-brand); }
+
+  .hairline-title {
+    order: -1;
+    margin-top: 0;
+    padding-right: 28px;
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: -.01em;
+    text-wrap: wrap;
+    color: var(--text);
+  }
+
+  .hairline-meta {
+    margin-top: 5px;
+    font-size: 14px;
+    font-weight: 400;
+    letter-spacing: normal;
+    color: var(--text-2);
+  }
+
+  .hairline-meta:empty { display: none; }
+  .hairline-tile:hover .hairline-meta { translate: none; }
+
+  /* Supporting line sits on the card's floor, like the home card's footer. */
+  .hairline-description,
+  .collection-grid .hairline-description {
+    flex-shrink: 0;
+    margin-top: auto;
+    padding-top: 16px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--text-3);
+  }
+
+  .hairline-tile:hover .hairline-description { color: var(--text-2); }
+
+  .collection-tag {
+    padding: 2px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-1);
+    color: var(--text-2);
+  }
+
+  /* Preview cards: a live miniature of the block on top, its name underneath. */
+  .hairline-previews .hairline-cell {
+    display: grid;
+    grid-template-rows: auto 1fr;
+  }
+
+  .hairline-previews .hairline-preview-stage {
+    position: relative;
+    grid-area: 1 / 1;
+    display: grid;
+    min-width: 0;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    place-items: center;
+    border-bottom: 1px solid var(--border);
+    border-radius: calc(var(--arkitect-radius-card) - 1px) calc(var(--arkitect-radius-card) - 1px) 0 0;
+    background: var(--bg);
+    color: var(--text-3);
+  }
+
+  .hairline-previews .hover-preview { border-radius: 0; }
+  .hairline-previews .hover-preview-name { display: none; }
+
+  .hairline-previews .hairline-tile,
+  .hairline-previews .hairline-cell:has(.hairline-tools) .hairline-tile {
+    position: static;
+    grid-area: 2 / 1;
+    min-width: 0;
+    min-height: 0;
+    padding: 14px 16px 15px;
+    outline: none;
+  }
+
+  /* The whole card opens the block, so the hit area and focus ring cover it. */
+  .hairline-previews .hairline-tile::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: var(--arkitect-radius-card);
+  }
+
+  .hairline-previews .hairline-tile:focus-visible::after {
+    outline: 2px solid var(--accent-brand);
+    outline-offset: 3px;
+  }
+
+  .hairline-previews .hairline-title {
+    padding-right: 0;
+    font-size: 16px;
+  }
+
+  .hairline-previews .hairline-meta { margin-top: 3px; font-size: 13px; }
+
+  .hairline-previews .hairline-description,
+  .hairline-previews.collection-grid .hairline-description { padding-top: 6px; }
+
+  /* Card actions float over the preview's corner instead of crowding the name. */
+  .hairline-previews .hairline-tools {
+    top: 10px;
+    right: 10px;
+    bottom: auto;
+  }
+}

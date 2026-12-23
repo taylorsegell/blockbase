@@ -4,6 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, posix, resolve, sep } from 'node:path';
 import * as core from '@blockbase/core';
 import type { Plugin, ViteDevServer } from 'vite';
+import { createCatalogRefresh } from './catalog-refresh.js';
+import { handleTagRoute, saveBlockTags } from './tag-routes.js';
 import { searchWeb } from './web-search.js';
 
 export type CatalogEntry = {
@@ -145,6 +147,9 @@ function statusFor(error: unknown): { status: number; code: string; message: str
   const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : '';
   const message = error instanceof Error ? error.message : String(error);
   if (code) {
+    if (code === 'HISTORY_UNAVAILABLE') return { status: 503, code, message };
+    if (code === 'ORGANIZE_TAG_CHANGE_FAILED') return { status: 500, code, message };
+    if (['HISTORY_CHANGED', 'HISTORY_BUSY', 'HISTORY_NOTHING_TO_UNDO'].includes(code)) return { status: 409, code, message };
     if (/NOT_FOUND|COMPONENT_NOT_FOUND/.test(code)) return { status: 404, code, message };
     if (/AMBIGUOUS|DUPLICATE|RESERVED|CONFLICT|SELECTION_REQUIRED|STALE|LOCKED/.test(code)) return { status: 409, code, message };
     if (/^(ORGANIZE|INBOX|IMPORT|INDEX_MANIFEST)/.test(code)) return { status: 400, code, message };
@@ -313,6 +318,11 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
   const resetCache = () => {
     cache = undefined;
   };
+  let notifyPages = () => {};
+  const refresh = createCatalogRefresh(join(catalogRoot, 'components'), () => {
+    resetCache();
+    notifyPages();
+  });
   let componentsRoots: Promise<string[]> | undefined;
   const getComponentsRoots = () =>
     (componentsRoots ??= realpath(catalogRoot).then(
@@ -387,14 +397,13 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
         if (!Array.isArray(body.tags) || body.tags.some((tag) => typeof tag !== 'string')) {
           throw new HttpError(400, 'INVALID_ARGUMENT', 'tags must be an array of strings.');
         }
-        const wanted = [...new Set((body.tags as string[]).map((tag) => tag.trim().toLowerCase()).filter(Boolean))];
-        const components = await core.listCatalogComponents(catalogRoot);
-        const current = core.resolveCatalogComponent(components, componentId);
-        const have = new Set(current.tags);
-        for (const tag of wanted.filter((tag) => !have.has(tag))) await core.addTag(catalogRoot, current.componentId, tag);
-        for (const tag of [...have].filter((tag) => !wanted.includes(tag))) await core.removeTag(catalogRoot, current.componentId, tag);
-        resetCache();
-        sendJson(res, 200, await state());
+        let redirects;
+        try {
+          redirects = await saveBlockTags(catalogRoot, componentId, body.tags as string[]);
+        } finally {
+          resetCache();
+        }
+        sendJson(res, 200, { ...await state(), redirects });
       } else if (method === 'POST' && path === '/api/collections') {
         const body = await readBody(req);
         const op = body.op;
@@ -410,6 +419,11 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
         else throw new HttpError(400, 'INVALID_ARGUMENT', 'op must be create, add, remove, reorder, or delete.');
         sendJson(res, 200, { collections: result.collections });
       } else {
+        const result = await handleTagRoute({ catalogRoot, method, path, readBody: () => readBody(req), resetCache, asOneChange: refresh.asOneChange });
+        if (result) {
+          sendJson(res, 200, result);
+          return true;
+        }
         throw new HttpError(404, 'NOT_FOUND', `No API route for ${method} ${path}.`);
       }
     } catch (error) {
@@ -506,6 +520,14 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
           }
         }, 100);
       };
+      const invalidateCatalogModule = () => {
+        const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
+        if (mod) server.moduleGraph.invalidateModule(mod);
+      };
+      notifyPages = () => {
+        invalidateCatalogModule();
+        server.ws.send({ type: 'custom', event: CATALOG_CHANGED_EVENT });
+      };
       const onManifestEvent = (file: string, event: 'add' | 'change' | 'unlink') => {
         const posixFile = file.replace(/\\/g, '/');
         if (/\.(tsx|ts|jsx)$/.test(posixFile) && resolve(file).startsWith(componentsDir)) refreshCss();
@@ -515,9 +537,8 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
         if (!resolve(file).startsWith(componentsDir)) return;
         resetCache();
         refreshCss();
-        const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
-        if (mod) server.moduleGraph.invalidateModule(mod);
-        server.ws.send({ type: 'custom', event: CATALOG_CHANGED_EVENT });
+        invalidateCatalogModule();
+        refresh.fileChanged(file);
       };
       server.watcher.on('add', (file) => onManifestEvent(file, 'add'));
       server.watcher.on('change', (file) => onManifestEvent(file, 'change'));

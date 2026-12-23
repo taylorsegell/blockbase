@@ -1,3 +1,7 @@
+import type { AppliedTagChange, TagAlias, TagAudit, TagChange, TagChangePlan, TagGroup } from '@blockbase/core';
+
+export type { AppliedTagChange, TagAlias, TagAudit, TagChange, TagChangePlan, TagGroup };
+
 export type CatalogEntry = {
   componentId: string;
   namespace: string;

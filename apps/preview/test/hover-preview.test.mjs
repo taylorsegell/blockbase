@@ -9,6 +9,7 @@ import {
   HOVER_INTENT_MS,
   IDLE_STATE,
   THUMB_MESSAGE,
+  contentFit,
   createHoverStore,
   nextTimer,
   parseThumbMessage,
@@ -380,6 +381,27 @@ test('previewGeometry fills the layer', () => {
       assert.ok(g.height * g.scale >= h - 1e-9, `${w}x${h} scaled height covers the layer`);
     }
   }
+});
+
+test('contentFit zooms small content to the layer, never past natural size or the frame edges', () => {
+  const geometry = previewGeometry(320, 200); // 1280x800 at 0.25
+  const small = contentFit(geometry, { x: 440, y: 300, width: 400, height: 200 });
+  assert.ok(Math.abs(small.scale - 320 / 432) < 1e-9);
+  assert.ok(Math.abs(640 * small.scale + small.x - 160) < 1e-9, 'centered across');
+  assert.ok(Math.abs(400 * small.scale + small.y - 100) < 1e-9, 'centered down');
+
+  assert.equal(contentFit(geometry, { x: 630, y: 390, width: 20, height: 20 }).scale, 1);
+  assert.equal(contentFit(geometry, { x: 40, y: 0, width: 1200, height: 200 }), null, 'full width stays');
+  assert.equal(contentFit(geometry, { x: 224, y: 300, width: 832, height: 200 }), null, 'most of the width stays');
+  assert.equal(contentFit(geometry, { x: 440, y: 0, width: 400, height: 800 }), null, 'full height stays');
+  assert.equal(contentFit(geometry, null), null);
+  assert.equal(contentFit(geometry, { x: 0, y: 0, width: 0, height: 50 }), null);
+
+  const corner = contentFit(geometry, { x: 0, y: 0, width: 200, height: 100 });
+  assert.deepEqual([corner.x, corner.y], [0, 0], 'no empty strip past the frame edge');
+  const end = contentFit(geometry, { x: 1080, y: 700, width: 200, height: 100 });
+  assert.ok(Math.abs(end.x - (320 - 1280 * end.scale)) < 1e-9);
+  assert.equal(contentFit(previewGeometry(1400, 300), { x: 600, y: 100, width: 200, height: 50 }), null);
 });
 
 // G-U5 (AC5)

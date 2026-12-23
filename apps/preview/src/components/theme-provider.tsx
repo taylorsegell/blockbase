@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import {
   applyThemeToDocument,
   DEFAULT_THEME,
+  normalizeTheme,
   parseTheme,
   THEME_STORAGE_KEY,
   type ThemeMode,
@@ -40,7 +41,7 @@ export function ThemeProvider({
     });
   });
   const persist = initial.persist;
-  const [theme, setThemeState] = useState(initial.theme);
+  const [theme, setThemeState] = useState(() => normalizeTheme(initial.theme));
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -49,7 +50,7 @@ export function ThemeProvider({
   useEffect(() => {
     if (!persist) return;
     const syncTheme = (event: StorageEvent) => {
-      if (event.key === THEME_STORAGE_KEY) setThemeState(event.newValue || defaultTheme);
+      if (event.key === THEME_STORAGE_KEY) setThemeState(normalizeTheme(event.newValue || defaultTheme));
     };
     window.addEventListener('storage', syncTheme);
     return () => window.removeEventListener('storage', syncTheme);

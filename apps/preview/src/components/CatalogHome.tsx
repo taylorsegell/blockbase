@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Layers, Tag, ToyBrick } from 'lucide-react';
+import { ArkitectHome } from './ArkitectHome';
+import { ArkitectScope } from './arkitect-scope';
+import './arkitect-home.css';
+import { useTheme } from './theme-provider';
+import { arkitectMode } from '../lib/arkitect-mode';
 import { HairlineGrid, type HairlineTile } from './HairlineGrid';
 import { FilterBar, type Filter, type FilterFieldDef } from './chrome/FilterBar';
 import type { CatalogEntry as BlockEntry } from '../library/types';
@@ -80,11 +85,12 @@ function shelfTile(shelf: Shelf, onOpen: () => void): HairlineTile {
   };
 }
 
-function blockTile(block: BlockEntry, onOpen: () => void): HairlineTile {
+function blockTile(block: BlockEntry, onOpen: () => void, ark = false): HairlineTile {
   return {
     key: block.componentId,
     previewId: block.componentId,
-    meta: bucketLabel(block.bucket) || brandLabel(block.namespace),
+    // Arkitect cards drop the bucket line: every card in a category repeats it.
+    meta: ark ? '' : bucketLabel(block.bucket) || brandLabel(block.namespace),
     title: block.displayName,
     description: block.tags.length ? tagPreview(block.tags) : categoryLabel(block.category),
     label: `Open ${block.displayName}`,
@@ -104,6 +110,8 @@ export function CatalogHome({
   onShowAll,
 }: CatalogHomeProps) {
   const [filters, setFilters] = useState<Filter[]>([]);
+  const { mode } = useTheme();
+  const ark = arkitectMode();
   const active = useMemo(() => {
     if (!categoryId) return undefined;
     const matches = shelves.filter((shelf) => shelf.category === categoryId);
@@ -117,6 +125,7 @@ export function CatalogHome({
     return {
       category: categoryId,
       label: matches[0].label,
+      bucket: matches[0].bucket,
       blocks,
     };
   }, [categoryId, shelves]);
@@ -194,14 +203,11 @@ export function CatalogHome({
   // The hash is the source of truth: `#bucket/<id>` focuses a known bucket, `#home` shows all.
   const bucket = bucketKnown ? bucketId! : null;
 
-  // Back to the page top (the chip bar is not sticky) once the filtered render has committed.
-  useEffect(() => {
-    if (bucket && bucket === bucketId) document.querySelector('.catalog-home')?.scrollIntoView({ block: 'start' });
-  }, [bucket, bucketId]);
-
   const shownGroups = bucket
     ? bucketGroups.filter((group) => group.id === bucket)
     : bucketGroups;
+
+  const siblings = active ? (bucketGroups.find((group) => group.id === active.bucket)?.items ?? []) : [];
 
   const visibleBlocks = useMemo(() => {
     if (!active) return [];
@@ -210,8 +216,20 @@ export function CatalogHome({
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, [active, filters]);
 
-  return (
-    <div className="catalog-home min-h-full bg-background px-8 pb-16 pt-6 sm:px-10">
+  if (!inCategory && ark) {
+    return (
+      <ArkitectHome
+        total={total}
+        groups={bucketGroups}
+        bucket={bucket}
+        onSelect={(id) => id ? onOpenBucket(id) : onShowAll()}
+        onOpenCategory={onOpenCategory}
+      />
+    );
+  }
+
+  const page = (
+    <div className={ark ? 'catalog-home ark-page' : 'catalog-home min-h-full bg-background px-8 pb-16 pt-6 sm:px-10'}>
       {inCategory ? (
         <button type="button" onClick={onBack} className="gallery-back">
           <ArrowLeft className="size-3.5" />
@@ -219,6 +237,11 @@ export function CatalogHome({
         </button>
       ) : null}
 
+      {ark ? (
+        <h1 className="catalog-home-mast ark-mast">
+          {active?.label ?? 'Category'} <span className="tabular-nums">{active?.blocks.length ?? 0}</span>
+        </h1>
+      ) : (
       <h1 className="catalog-home-mast flex items-end gap-3">
         <span
           className={`catalog-home-total tabular-nums ${
@@ -231,6 +254,19 @@ export function CatalogHome({
           {inCategory ? (active?.label ?? 'Category') : 'blocks'}
         </span>
       </h1>
+      )}
+
+      {active && siblings.length > 1 ? (
+        <nav className="category-siblings" aria-label={`Categories in ${bucketHeading(active.bucket)}`}>
+          {siblings.map(({ category, label }) =>
+            category === active.category ? (
+              <span key={category} aria-current="page" className="category-sibling">{label}</span>
+            ) : (
+              <a key={category} href={`#category/${encodeURIComponent(category)}`} className="category-sibling">{label}</a>
+            ),
+          )}
+        </nav>
+      ) : null}
 
       {inCategory ? (
         <div className="catalog-filter-bar">
@@ -251,7 +287,8 @@ export function CatalogHome({
         ) : (
           <HairlineGrid
             className="catalog-grid"
-            tiles={visibleBlocks.map((block) => blockTile(block, () => onOpen(block.componentId, visibleBlocks.map((item) => item.componentId))))}
+            showPreviewStage={ark}
+            tiles={visibleBlocks.map((block) => blockTile(block, () => onOpen(block.componentId, visibleBlocks.map((item) => item.componentId)), ark))}
           />
         )
       ) : bucketGroups.length === 0 ? (
@@ -302,4 +339,6 @@ export function CatalogHome({
       )}
     </div>
   );
+
+  return ark ? <ArkitectScope theme={mode}>{page}</ArkitectScope> : page;
 }

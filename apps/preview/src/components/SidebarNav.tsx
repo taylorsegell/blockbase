@@ -170,6 +170,8 @@ export function SidebarFolder({
   badge,
   expanded,
   onExpandedChange,
+  active = false,
+  onSelect,
   children,
 }: {
   icon: Icon;
@@ -177,6 +179,9 @@ export function SidebarFolder({
   badge?: number;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  active?: boolean;
+  /** Opens the folder's own page; the chevron then expands it. Without it the whole row expands. */
+  onSelect?: () => void;
   children: ReactNode;
 }) {
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -189,35 +194,71 @@ export function SidebarFolder({
     }
   };
 
+  const chevron = (
+    <ChevronRight
+      aria-hidden={true}
+      strokeWidth={2}
+      className={cn('size-3.5 text-muted-foreground/60 transition-transform duration-200', expanded && 'rotate-90')}
+    />
+  );
+  const label = (
+    <>
+      <span className="flex min-w-0 items-center gap-2.5">
+        <ItemIcon
+          aria-hidden={true}
+          strokeWidth={1.5}
+          className={cn(
+            'size-4 shrink-0 transition-colors',
+            active ? 'text-brand' : 'text-muted-foreground/80 group-hover:text-foreground/80',
+          )}
+        />
+        <span className="truncate text-[13px]">{title}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-2">
+        {badge !== undefined ? <SidebarBadge>{badge}</SidebarBadge> : null}
+        {onSelect ? null : chevron}
+      </span>
+    </>
+  );
+  const rowTone = active
+    ? 'bg-foreground/[0.07] font-medium text-foreground'
+    : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground';
+
   return (
     <div className="flex w-full flex-col">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => onExpandedChange(!expanded)}
-        onKeyDown={onKeyDown}
-        className={cn(rowBase, 'px-2.5 text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}
-      >
-        <span className="flex min-w-0 items-center gap-2.5">
-          <ItemIcon
-            aria-hidden={true}
-            strokeWidth={1.5}
-            className="size-4 shrink-0 text-muted-foreground/80 transition-colors group-hover:text-foreground/80"
-          />
-          <span className="truncate text-[13px]">{title}</span>
-        </span>
-        <span className="flex shrink-0 items-center gap-2">
-          {badge !== undefined ? <SidebarBadge>{badge}</SidebarBadge> : null}
-          <ChevronRight
-            aria-hidden={true}
-            strokeWidth={2}
-            className={cn(
-              'size-3.5 text-muted-foreground/60 transition-transform duration-200',
-              expanded && 'rotate-90',
-            )}
-          />
-        </span>
-      </button>
+      {onSelect ? (
+        <div className={cn('group flex w-full items-stretch rounded-[6px] transition-colors duration-200', rowTone)}>
+          <button
+            type="button"
+            aria-current={active ? 'page' : undefined}
+            onClick={onSelect}
+            onKeyDown={onKeyDown}
+            className={cn(rowBase, 'min-w-0 flex-1 ps-2.5 pe-1')}
+          >
+            {label}
+          </button>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${title}`}
+            onClick={() => onExpandedChange(!expanded)}
+            onKeyDown={onKeyDown}
+            className="inline-flex w-7 shrink-0 items-center justify-center rounded-[6px] outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:w-11"
+          >
+            {chevron}
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => onExpandedChange(!expanded)}
+          onKeyDown={onKeyDown}
+          className={cn(rowBase, 'px-2.5', rowTone)}
+        >
+          {label}
+        </button>
+      )}
       <Reveal open={expanded} guide>
         {children}
       </Reveal>

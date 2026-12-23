@@ -19,8 +19,8 @@ test('E3 embedded=0 or absent is not embedded, and the URL theme is then ignored
   assert.deepEqual(parseEmbeddedParams('?theme=light'), { embedded: false, theme: 'light' });
   assert.deepEqual(parseEmbeddedParams(''), { embedded: false });
   assert.deepEqual(
-    resolveInitialTheme({ embedded: false, urlTheme: 'light', storedTheme: () => null, fallback: 'blocks-dark' }),
-    { theme: 'blocks-dark', persist: true },
+    resolveInitialTheme({ embedded: false, urlTheme: 'light', storedTheme: () => null, fallback: 'arkitect-dark' }),
+    { theme: 'arkitect-dark', persist: true },
   );
 });
 
@@ -30,19 +30,19 @@ test('E4 ignores an unknown host', () => {
 
 test('should apply the URL theme only in embedded mode and report persist false (E5)', () => {
   assert.deepEqual(
-    resolveInitialTheme({ embedded: true, urlTheme: 'dark', storedTheme: () => 'catppuccin-light', fallback: 'blocks-dark' }),
-    { theme: 'blocks-dark', persist: false },
+    resolveInitialTheme({ embedded: true, urlTheme: 'dark', storedTheme: () => 'catppuccin-light', fallback: 'arkitect-dark' }),
+    { theme: 'arkitect-dark', persist: false },
   );
 });
 
 test('E6 outside embedded mode the stored theme wins and persists as today', () => {
   assert.deepEqual(
-    resolveInitialTheme({ embedded: false, urlTheme: 'dark', storedTheme: () => 'catppuccin-light', fallback: 'blocks-dark' }),
+    resolveInitialTheme({ embedded: false, urlTheme: 'dark', storedTheme: () => 'catppuccin-light', fallback: 'arkitect-dark' }),
     { theme: 'catppuccin-light', persist: true },
   );
   assert.deepEqual(
-    resolveInitialTheme({ embedded: false, storedTheme: () => '', fallback: 'blocks-dark' }),
-    { theme: 'blocks-dark', persist: true },
+    resolveInitialTheme({ embedded: false, storedTheme: () => '', fallback: 'arkitect-dark' }),
+    { theme: 'arkitect-dark', persist: true },
   );
 });
 
@@ -68,18 +68,18 @@ test('E8 the hash fragment and unrelated parameters do not affect parsing', () =
   assert.deepEqual(parseEmbeddedParams('embedded=1&theme=dark'), { embedded: true, theme: 'dark' });
 });
 
-test('E9 embedded theme=light resolves to blocks-light without reading storage', () => {
+test('E9 embedded theme=light resolves to arkitect-light without reading storage', () => {
   assert.deepEqual(
-    resolveInitialTheme({ embedded: true, urlTheme: 'light', storedTheme: throwingStorage, fallback: 'blocks-dark' }),
-    { theme: 'blocks-light', persist: false },
+    resolveInitialTheme({ embedded: true, urlTheme: 'light', storedTheme: throwingStorage, fallback: 'arkitect-dark' }),
+    { theme: 'arkitect-light', persist: false },
   );
   assert.deepEqual(
-    resolveInitialTheme({ embedded: true, storedTheme: throwingStorage, fallback: 'blocks-dark' }),
-    { theme: 'blocks-dark', persist: false },
+    resolveInitialTheme({ embedded: true, storedTheme: throwingStorage, fallback: 'arkitect-dark' }),
+    { theme: 'arkitect-dark', persist: false },
   );
 });
 
 test('E10 a user-driven theme change persists only outside embedded mode', () => {
-  assert.equal(resolveInitialTheme({ embedded: true, storedTheme: throwingStorage, fallback: 'blocks-dark' }).persist, false);
-  assert.equal(resolveInitialTheme({ embedded: false, storedTheme: () => null, fallback: 'blocks-dark' }).persist, true);
+  assert.equal(resolveInitialTheme({ embedded: true, storedTheme: throwingStorage, fallback: 'arkitect-dark' }).persist, false);
+  assert.equal(resolveInitialTheme({ embedded: false, storedTheme: () => null, fallback: 'arkitect-dark' }).persist, true);
 });

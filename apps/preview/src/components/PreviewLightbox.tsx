@@ -5,7 +5,9 @@ import { categoryLabel } from './category-mark';
 import { frameSrc, parseKeyMessage, shouldForwardKey } from '../lib/lightbox-url';
 import { neighborIds, nextToMount, pruneLoaded, relativePosition, windowAfterOpenChange } from '../lib/lightbox-window';
 import type { LightboxOpener } from '../hooks/usePreviewLightbox';
-import type { CatalogEntry } from '../library/types';
+import type { CatalogEntry, Collection } from '../library/types';
+import { BlockCollectionControls } from './BlockCollectionControls';
+import { CopyButton } from './BlockHandoff';
 import '../styles/preview-lightbox.css';
 
 /** 'live': previous/next run in their own frames; 'placeholder': only the open block does. */
@@ -21,7 +23,15 @@ type Props = {
   onStep: (direction: 1 | -1) => void;
   onClose: () => void;
   opener: LightboxOpener;
+  collections: Collection[];
+  writable: boolean;
+  /** A failed write; the page's own error line is behind the dialog. */
+  error: string | null;
+  onToggleFavorite: (block: CatalogEntry) => void;
+  onChangeMembership: (block: CatalogEntry, value: string) => void;
 };
+
+const EDITABLE = 'input, textarea, [contenteditable]:not([contenteditable="false"])';
 
 /** Mounted frames around the open id; neighbors mount after the open frame has loaded. */
 function useFrameWindow(openId: string, order: string[]) {
@@ -63,14 +73,29 @@ function useFrameWindow(openId: string, order: string[]) {
   return { slides, loaded, markLoaded };
 }
 
-export function PreviewLightbox({ entriesById, openId, order, onStep, onClose, opener }: Props) {
+export function PreviewLightbox({
+  entriesById,
+  openId,
+  order,
+  onStep,
+  onClose,
+  opener,
+  collections,
+  writable,
+  error,
+  onToggleFavorite,
+  onChangeMembership,
+}: Props) {
   const entry = entriesById.get(openId);
   const closeRef = useRef<HTMLButtonElement>(null);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const openIdRef = useRef(openId);
   openIdRef.current = openId;
-  const actions = useRef({ onStep, onClose });
-  actions.current = { onStep, onClose };
+  const toggleFavorite = () => {
+    if (entry && writable) onToggleFavorite(entry);
+  };
+  const actions = useRef({ onStep, onClose, toggleFavorite });
+  actions.current = { onStep, onClose, toggleFavorite };
   const openerRef = useRef(opener);
   const { slides, loaded, markLoaded } = useFrameWindow(openId, order);
   const { prev, next } = neighborIds(order, openId);
@@ -88,7 +113,7 @@ export function PreviewLightbox({ entriesById, openId, order, onStep, onClose, o
       document.body.style.overflow = overflow;
       const { element, label } = openerRef.current;
       if (element?.isConnected) {
-        element.focus();
+        element.focus({ preventScroll: true });
         return;
       }
       if (!label) return;
@@ -127,7 +152,19 @@ export function PreviewLightbox({ entriesById, openId, order, onStep, onClose, o
       else actions.current.onStep(key === 'ArrowLeft' ? -1 : 1);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (!shouldForwardKey(event as unknown as Parameters<typeof shouldForwardKey>[0])) return;
+      // The collection menu is a native select: while its list is open the browser keeps the
+      // keys, so one that arrives here from the closed control still drives the dialog.
+      const fromSelect = event.target instanceof HTMLSelectElement;
+      const { key, altKey, ctrlKey, metaKey, shiftKey, defaultPrevented } = event;
+      if (key.toLowerCase() === 's' && !altKey && !ctrlKey && !metaKey && !defaultPrevented) {
+        if (event.repeat || event.isComposing) return;
+        if (event.target instanceof Element && event.target.closest(EDITABLE)) return;
+        event.preventDefault();
+        actions.current.toggleFavorite();
+        return;
+      }
+      const target = fromSelect ? null : (event.target as HTMLElement | null);
+      if (!shouldForwardKey({ key, altKey, ctrlKey, metaKey, shiftKey, defaultPrevented, target })) return;
       event.preventDefault();
       act(event.key);
     };
@@ -164,11 +201,32 @@ export function PreviewLightbox({ entriesById, openId, order, onStep, onClose, o
           <h2 id="preview-lightbox-title" className="preview-lightbox-title" aria-live="polite">
             {entry.displayName}
           </h2>
-          <p className="preview-lightbox-subtitle">{categoryLabel(entry.category)}</p>
+          {error ? (
+            <p role="alert" className="preview-lightbox-subtitle">{error}</p>
+          ) : (
+            <p className="preview-lightbox-subtitle">{categoryLabel(entry.category)}</p>
+          )}
         </div>
         <div className="preview-lightbox-actions">
+          <BlockCollectionControls
+            block={entry}
+            collections={collections}
+            writable={writable}
+            onToggleFavorite={onToggleFavorite}
+            onChangeMembership={onChangeMembership}
+            controlClassName={ACTION_CLASS}
+            favoriteShortcut="S"
+          />
+          <CopyButton
+            key={openId}
+            icon="id"
+            label="Copy ID"
+            copiedLabel="Copied ID"
+            text={openId}
+            className={`${ACTION_CLASS} max-md:[&>span]:hidden`}
+          />
           <a href={`#block/${encodeURIComponent(openId)}`} className={ACTION_CLASS}>
-            Open block page
+            <span className="max-md:sr-only">Open block page</span>
             <ArrowUpRight className="size-3.5" />
           </a>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close preview" className={ACTION_CLASS}>

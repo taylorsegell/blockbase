@@ -1,12 +1,7 @@
-const brands = new Set([
-  '21st', '21stdev', 'arkitect', 'arkitectnative', 'chanhdai', 'chatcn',
-  'framer', 'hirael', 'kokonut', 'kokonutui', 'neuform', 'osmo',
-  'motionprimitives', 'ruixen', 'ruixenui', 'spectrumui', 'threeui',
-]);
+import { isSourceName } from '@blockbase/contracts';
 
 export function brandLabel(value: string): string {
-  const key = value.toLowerCase().replace(/[.\s-]/g, '');
-  return brands.has(key) ? 'Arkitect' : value;
+  return isSourceName(value) ? 'Arkitect' : value;
 }
 
 export function tagLabels(tags: string[]): string[] {

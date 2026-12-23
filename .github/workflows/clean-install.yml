@@ -52,6 +52,7 @@ jobs:
           node -e 'const r = JSON.parse(require("fs").readFileSync("setup.json", "utf8")); if (r.data.catalog !== "created") { console.error("expected catalog created, got " + r.data.catalog); process.exit(1); }'
           node packages/cli/dist/index.js doctor --json
       - run: pnpm test
+      - run: pnpm run test:browser
       - run: pnpm run drift:check
       - run: pnpm run regression:matrix
       - run: pnpm run benchmark

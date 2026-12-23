@@ -1,4 +1,4 @@
-import type { CatalogPayload, Collection, LibraryState } from './types';
+import type { AppliedTagChange, CatalogPayload, Collection, LibraryState, TagAlias, TagAudit, TagChange, TagChangePlan } from './types';
 
 async function parse<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -22,8 +22,32 @@ export async function fetchLibraryState(): Promise<LibraryState> {
   return parse<LibraryState>(await fetch('/api/state'));
 }
 
-export async function postTags(componentId: string, tags: string[]): Promise<LibraryState> {
-  return parse<LibraryState>(await post('/api/tags', { componentId, tags }));
+export async function postTags(componentId: string, tags: string[]): Promise<{ state: LibraryState; redirects: TagAlias[] }> {
+  // A server started before tags could be merged sends no redirects.
+  const { redirects = [], ...state } = await parse<LibraryState & { redirects?: TagAlias[] }>(await post('/api/tags', { componentId, tags }));
+  return { state, redirects };
+}
+
+/** Undefined when the server is older than this page and has no tag tools. */
+export async function fetchTagAudit(): Promise<TagAudit | undefined> {
+  const res = await fetch('/api/tags/audit');
+  return res.status === 404 ? undefined : parse<TagAudit>(res);
+}
+
+export async function previewTagChange(change: TagChange): Promise<TagChangePlan> {
+  return parse<TagChangePlan>(await post('/api/tags/change', { change, apply: false }));
+}
+
+export async function applyTagChange(change: TagChange): Promise<AppliedTagChange> {
+  return parse<AppliedTagChange>(await post('/api/tags/change', { change, apply: true }));
+}
+
+export async function dismissTagGroup(tags: string[]): Promise<void> {
+  await parse(await post('/api/tags/dismiss', { tags }));
+}
+
+export async function undoTagChange(commit: string): Promise<void> {
+  await parse(await post('/api/tags/undo', { commit }));
 }
 
 export type CollectionOp =
