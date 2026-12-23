@@ -14,7 +14,7 @@ Blockbase is a local catalog of UI components. Choose the matching skill below a
 - Import a local file, folder, or pasted code now: `blockbase:blockbase-capture`.
 - Park a paste or path for later, or list, show, import, or discard a parked item: `blockbase:blockbase-inbox`.
 - Find a catalog component and adapt it into a project: `blockbase:blockbase-find-and-fit`.
-- Tags, collections, families, categories, undo, history, or a legacy catalog migration: `blockbase:blockbase-organize`.
+- Tags, including tidying or merging duplicate tags, collections, families, categories, undo, history, or a legacy catalog migration: `blockbase:blockbase-organize`.
 - Catalog health, remote assets, dependencies, or a leftover demo: `blockbase:blockbase-audit`.
 
 ## Tools and CLI

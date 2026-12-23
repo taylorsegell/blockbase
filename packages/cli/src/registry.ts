@@ -172,6 +172,42 @@ export const OPERATION_REGISTRY: readonly OperationDefinition[] = [
     json: true,
   },
   {
+    operation: 'tag.merge',
+    command: 'tag merge <tag...>',
+    description: 'Merges tags into one across the catalog and remembers the old wordings. Previews unless --apply is given.',
+    json: true,
+  },
+  {
+    operation: 'tag.rename',
+    command: 'tag rename <tag>',
+    description: 'Renames a tag on every block and remembers the old wording. Previews unless --apply is given.',
+    json: true,
+  },
+  {
+    operation: 'tag.delete',
+    command: 'tag delete <tag>',
+    description: 'Removes a tag from every block. Previews unless --apply is given.',
+    json: true,
+  },
+  {
+    operation: 'tag.audit',
+    command: 'tag audit',
+    description: 'Lists likely duplicate tags, category echoes and single-use tags without changing anything.',
+    json: true,
+  },
+  {
+    operation: 'tag.aliases',
+    command: 'tag aliases',
+    description: 'Lists the old tag wordings that redirect to a kept tag.',
+    json: true,
+  },
+  {
+    operation: 'tag.forget',
+    command: 'tag forget <old>',
+    description: 'Stops one old tag wording from redirecting. Blocks keep their tags.',
+    json: true,
+  },
+  {
     operation: 'collection.create',
     command: 'collection create',
     description: 'Creates a catalog collection.',

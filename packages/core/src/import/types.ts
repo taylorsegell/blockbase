@@ -34,6 +34,8 @@ export type ImportedRevision = {
   packagePath: string;
   componentPath: string;
   revisionPath: string;
+  /** Remembered old wordings in the manifest that were stored as their kept tag. */
+  tagRedirects?: { from: string; to: string }[];
 };
 
 export type SourceContent = {

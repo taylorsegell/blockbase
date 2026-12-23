@@ -30,6 +30,10 @@ blockbase import ./scratch --entry-point skyline-card.tsx --demo demo.tsx --json
 
 `--source-type <type>` (one of `file`, `directory`, `stdin`, `paste`, `url`, `adapter`), `--source-url <url>`, `--license <license>`, `--author <name>`, and repeatable `--tag <tag>` work with every source. Explicit options win over values read from the source and over `--manifest`; tags are added to the existing ones. Without any of these options, `--from`, or `--demo`, the import behaves exactly as before.
 
+## Remembered tags
+
+A tag that was merged or renamed earlier is stored as the tag that was kept. The result then has `tagRedirects`, and a `TAG_REDIRECTED` warning for each one. Tell the user which tag was stored.
+
 ## Errors
 
 | Code | Meaning | Exit |
@@ -38,5 +42,6 @@ blockbase import ./scratch --entry-point skyline-card.tsx --demo demo.tsx --json
 | `IMPORT_PASTE_NAME_REQUIRED` | The paste is bare code with no file names; pass `--name`. Nothing is imported. | 4 |
 | `IMPORT_INVALID_PATH` | `--demo` was used on a source that is not a directory, or names a missing file or the entry point (`details.demo`). | 4 |
 | `IMPORT_COMMIT_FAILED` | Writing failed. With `details.stage: 'demo'` the demo or raw paste could not be written; `details.committed: true` means the new revision was kept. | 10 |
+| `ORGANIZE_INVALID_TAG_RULES` | The catalog's `tags.json` is damaged. Nothing is imported. | 4 |
 
 A wrong option combination or an unknown `--source-type` is a usage error (exit 2).

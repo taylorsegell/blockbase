@@ -1,13 +1,15 @@
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { stableStringify } from '@blockbase/contracts';
 import { rebuildIndex } from '../../index/store.js';
 import { metadataPathFor } from '../../metadata/service.js';
 import { listCatalogComponents, resolveCatalogComponent, resyncTagMetadata } from '../../organize/service.js';
 import { OrganizeError } from '../../organize/errors.js';
+import { clearStaleLocks, lockExists } from '../file-lock.js';
+import { tagRulesPathFor } from '../../organize/tag-rules.js';
 import { removePackageTemporaries } from '../revisions/store.js';
 import { HISTORY_ERROR_CODES, HistoryError } from './errors.js';
-import { commitCatalogChanges, ensureCatalogHistory, gitAvailable, hasCatalogHistory, historyActor, historyDisabled, runGit } from './git.js';
+import { commitCatalogChanges, commitOutsideChanges, ensureCatalogHistory, gitAvailable, hasCatalogHistory, historyActor, historyDisabled, runGit } from './git.js';
 
 const COMPONENT_REF = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const FIELD = '\x1f';
@@ -45,7 +47,8 @@ export type RestoreResult = {
   removed: boolean;
 };
 
-async function requireHistory(catalogRoot: string): Promise<string> {
+/** Fails when catalog history is unavailable; creates the catalog repository when it is missing. */
+export async function requireHistory(catalogRoot: string): Promise<string> {
   const root = resolve(catalogRoot);
   if (historyDisabled()) throw new HistoryError(HISTORY_ERROR_CODES.unavailable, 'Catalog history is turned off (BLOCKBASE_HISTORY).', { catalogRoot: root });
   if (!(await gitAvailable())) throw new HistoryError(HISTORY_ERROR_CODES.unavailable, 'Catalog history needs git on PATH.', { catalogRoot: root });
@@ -54,6 +57,15 @@ async function requireHistory(catalogRoot: string): Promise<string> {
   });
   if (!status.enabled) throw new HistoryError(HISTORY_ERROR_CODES.unavailable, 'The catalog root does not exist.', { catalogRoot: root });
   return root;
+}
+
+/** Makes the latest entry match the files on disk, so a change that follows can always be reversed. Fails when git cannot record them. */
+export async function requireRestorePoint(catalogRoot: string): Promise<void> {
+  const root = resolve(catalogRoot);
+  await commitOutsideChanges(root).catch((error: unknown) => {
+    const cause = error instanceof Error ? error.message : String(error);
+    throw new HistoryError(HISTORY_ERROR_CODES.failed, `The catalog history could not save a restore point, so nothing was changed. ${cause.split('\n')[0]}`, { catalogRoot: root, cause });
+  });
 }
 
 async function git(root: string, args: string[]): Promise<string> {
@@ -112,7 +124,8 @@ async function resolveCommit(root: string, revision: string): Promise<string> {
 /** Refuses to roll back while another catalog write holds a lock. */
 async function assertIdle(root: string): Promise<void> {
   const locks: string[] = [];
-  if (await stat(`${metadataPathFor(root)}.lock`).then(() => true, () => false)) locks.push('metadata.json.lock');
+  if (await lockExists(metadataPathFor(root))) locks.push('metadata.json.lock');
+  if (await lockExists(tagRulesPathFor(root))) locks.push('tags.json.lock');
   const namespaces = await readdir(join(root, 'components'), { withFileTypes: true }).catch(() => []);
   for (const namespace of namespaces) {
     if (!namespace.isDirectory()) continue;
@@ -120,7 +133,7 @@ async function assertIdle(root: string): Promise<void> {
       if (entry.endsWith('.lock')) locks.push(`components/${namespace.name}/${entry}`);
     }
   }
-  if (locks.length > 0) throw new HistoryError(HISTORY_ERROR_CODES.busy, 'Another catalog write is in progress; retry the rollback when it finishes.', { locks });
+  if (locks.length > 0) throw new HistoryError(HISTORY_ERROR_CODES.busy, `Another catalog write is in progress; retry the rollback when it finishes. Held locks: ${locks.join(', ')}`, { locks });
 }
 
 async function readVersion(path: string, key: 'manifestVersion' | 'metadataVersion'): Promise<number | undefined> {
@@ -186,12 +199,18 @@ export async function listCatalogHistory(catalogRoot: string, options: { compone
 
 /**
  * Rolls the whole catalog back by `steps` commits, or to `to`, as one new
- * commit. Nothing is rewritten, so an undo can itself be undone.
+ * commit. Nothing is rewritten, so an undo can itself be undone. With
+ * `expectHead`, it refuses unless that commit is still the latest entry.
  */
-export async function undoCatalogChanges(catalogRoot: string, options: { steps?: number; to?: string } = {}): Promise<UndoResult> {
+export async function undoCatalogChanges(catalogRoot: string, options: { steps?: number; to?: string; expectHead?: string } = {}): Promise<UndoResult> {
   const root = await requireHistory(catalogRoot);
+  await clearStaleLocks(root);
   await assertIdle(root);
   await commitCatalogChanges(root, 'Record changes made outside Blockbase', { 'Blockbase-Operation': 'external' });
+  if (options.expectHead !== undefined) {
+    const head = await resolveCommit(root, 'HEAD');
+    if (head !== options.expectHead) throw new HistoryError(HISTORY_ERROR_CODES.changed, 'The catalog changed after that change, so undoing it now would reverse something else.', { expectHead: options.expectHead, head });
+  }
   let target: string;
   if (options.to !== undefined) target = await resolveCommit(root, options.to);
   else {

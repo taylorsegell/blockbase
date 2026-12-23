@@ -13,7 +13,7 @@
     "blockbase-audit"
   ],
   "generatedFrom": "integrations/agent",
-  "sourceHash": "9e2bc7ea55e87174a2cdef36e0e21e6a41ec12756edbdf16553a5e806e4e5486",
+  "sourceHash": "04c5152798183ad6848c300d98bfa00044188cfdd907176f8f5b96c319f7e452",
   "sourceFiles": [
     "PLUGIN.md",
     "SKILL.md",
@@ -64,8 +64,14 @@
     "references/commands/search.md",
     "references/commands/setup.md",
     "references/commands/tag-add.md",
+    "references/commands/tag-aliases.md",
+    "references/commands/tag-audit.md",
+    "references/commands/tag-delete.md",
+    "references/commands/tag-forget.md",
     "references/commands/tag-list.md",
+    "references/commands/tag-merge.md",
     "references/commands/tag-remove.md",
+    "references/commands/tag-rename.md",
     "references/commands/ui-service-install.md",
     "references/commands/ui-service-status.md",
     "references/commands/ui-service-uninstall.md",

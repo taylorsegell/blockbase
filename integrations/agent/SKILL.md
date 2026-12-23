@@ -20,7 +20,7 @@ If delegation is unavailable, run the focused skill directly. Never delegate fro
 - Import a local file, folder, or pasted code now: use `blockbase-capture`.
 - Park a paste or path for a later import, or list, show, import, or discard a parked item: use `blockbase-inbox`.
 - Find a catalog component and adapt it into a destination project: use `blockbase-find-and-fit`.
-- Tags, collections, families, categories, or a legacy catalog migration: use `blockbase-organize`.
+- Tags, including tidying or merging duplicate tags, collections, families, categories, or a legacy catalog migration: use `blockbase-organize`.
 - Audit quality, catalog health, remote assets, dependencies, or a leftover demo: use `blockbase-audit`.
 - Undo or roll back a catalog change, or see what changed: use `blockbase-organize`.
 - Check the local installation: run `blockbase agent check --provider <host> --scope <scope> [--project <dir>] --json`. If `checks.catalog` is `missing` or `checks.ui` is `absent`, show `blockbase setup --json`, say it installs a user login service that serves the catalog page, and run it after the user confirms.

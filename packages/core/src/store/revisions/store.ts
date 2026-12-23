@@ -5,7 +5,10 @@ import { parseComponentManifest, stableStringify, type ComponentManifest, type S
 import { IMPORT_ERROR_CODES, ImportError } from '../../import/errors.js';
 import { canonicalizeSourceEnvelope, revisionHash, sha256 } from '../../import/local.js';
 import type { CommitStep, ImportedRevision, IntegrityRecord, SourceContent } from '../../import/types.js';
-import { RevisionLockError, RevisionStoreError, REVISION_STORE_ERROR_CODES, StaleManifestError } from './errors.js';
+import { OrganizeError } from '../../organize/errors.js';
+import { readTagRules, redirectTags } from '../../organize/tag-rules.js';
+import { lockOwnerRecord } from '../file-lock.js';
+import { ManifestBatchError, RevisionLockError, RevisionStoreError, REVISION_STORE_ERROR_CODES, StaleManifestError } from './errors.js';
 
 export type RevisionStoreOptions = {
   catalogRoot: string;
@@ -21,6 +24,25 @@ export type RevisionCommitOptions = {
   expectedVersion?: number;
   /** Convenience If-Match value: a revision string or metadata version number. */
   ifMatch?: string | number;
+};
+
+export type ManifestUpdate = {
+  namespace: string;
+  slug: string;
+  manifest: ComponentManifest;
+  /** The manifest the edit started from. When given, any difference from the stored one is a conflict, even without a new version. */
+  expected?: ComponentManifest;
+};
+
+export type ManifestBatchOptions = {
+  /**
+   * Runs once every component is locked and checked, before the first write.
+   * `restore` puts back whatever `finalize` changes; `release` frees what
+   * `prepare` took. A failing `prepare` must release its own locks.
+   */
+  prepare?: () => Promise<{ restore: () => Promise<void>; release: () => Promise<void> }>;
+  /** Runs after the last manifest write, with every lock still held. */
+  finalize?: () => Promise<void>;
 };
 
 export type StoredComponentManifest = ComponentManifest & { manifestVersion: number };
@@ -103,9 +125,13 @@ async function writeRevisionDirectory(path: string, source: SourceContent): Prom
 }
 
 async function writeManifest(path: string, manifest: ComponentManifest): Promise<void> {
+  await replaceFile(path, stableStringify(manifest));
+}
+
+async function replaceFile(path: string, contents: Uint8Array | string): Promise<void> {
   const temporary = `${path}.tmp-${randomUUID()}`;
   try {
-    await syncFile(temporary, stableStringify(manifest));
+    await syncFile(temporary, contents);
     await rename(temporary, path);
     await syncDirectory(dirname(path));
   } catch (error) {
@@ -138,12 +164,12 @@ async function acquireLock(componentPath: string): Promise<() => Promise<void>> 
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
     handle = await open(lockPath, 'wx');
-    await handle.writeFile(stableStringify({ pid: process.pid, acquiredAt: new Date().toISOString(), token: randomUUID() }));
+    await handle.writeFile(lockOwnerRecord());
     await handle.sync();
   } catch (error) {
     await handle?.close().catch(() => undefined);
     if (error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'EEXIST') {
-      throw new RevisionLockError('The component is already being committed.', { componentPath, lockPath });
+      throw new RevisionLockError(`The component is already being committed. The lock is ${lockPath}`, { componentPath, lockPath });
     }
     await rm(lockPath, { force: true }).catch(() => undefined);
     throw error;
@@ -204,6 +230,25 @@ function assertCurrentVersion(componentPath: string, current: StoredComponentMan
   }
 }
 
+/** An edited manifest with its identity and revision fields taken from what is stored. */
+function nextManifest(current: StoredComponentManifest, manifest: ComponentManifest): StoredComponentManifest {
+  const next: StoredComponentManifest = {
+    ...manifest,
+    componentId: current.componentId,
+    namespace: current.namespace,
+    slug: current.slug,
+    currentRevision: current.currentRevision,
+    manifestVersion: manifestVersion(current) + 1,
+    integrity: current.integrity,
+  };
+  try {
+    parseComponentManifest(next);
+  } catch (error) {
+    throw new ImportError(IMPORT_ERROR_CODES.invalidEnvelope, error instanceof Error ? error.message : 'The component manifest is invalid.');
+  }
+  return next;
+}
+
 async function cleanup(path: string | undefined): Promise<void> {
   if (path) await rm(path, { recursive: true, force: true }).catch(() => undefined);
 }
@@ -261,8 +306,10 @@ export class RevisionStore {
       const packageExists = await isDirectory(componentPath);
       const current = packageExists ? await readStoredManifestAt(componentPath) : undefined;
       assertCurrentVersion(componentPath, current, guardedOptions);
+      const redirected = redirectTags(await readTagRules(this.catalogRoot), manifest.tags);
       const parsedManifest: StoredComponentManifest = {
         ...manifest,
+        tags: redirected.tags,
         currentRevision: revisionId,
         manifestVersion: current ? manifestVersion(current) + 1 : 1,
         integrity: { sourceHash: integrity.sourceHash, assetHashes: Object.values(integrity.assetHashes) },
@@ -311,11 +358,12 @@ export class RevisionStore {
         packagePath: componentPath,
         componentPath,
         revisionPath,
+        ...(redirected.redirects.length > 0 ? { tagRedirects: redirected.redirects } : {}),
       };
     } catch (error) {
       await cleanup(revisionStaging);
       await cleanup(packageStaging);
-      if (error instanceof ImportError || error instanceof RevisionStoreError) throw error;
+      if (error instanceof ImportError || error instanceof RevisionStoreError || error instanceof OrganizeError) throw error;
       throw new ImportError(IMPORT_ERROR_CODES.commitFailed, 'The revision could not be committed.', { cause: error instanceof Error ? error.message : String(error) });
     } finally {
       await release();
@@ -330,25 +378,59 @@ export class RevisionStore {
       const current = await readStoredManifestAt(componentPath);
       if (!current) throw new ImportError(IMPORT_ERROR_CODES.sourceNotFound, 'The component package was not found.', { namespace, slug });
       assertCurrentVersion(componentPath, current, optimisticOptions(manifest, options));
-      const next: StoredComponentManifest = {
-        ...manifest,
-        componentId: current.componentId,
-        namespace: current.namespace,
-        slug: current.slug,
-        currentRevision: current.currentRevision,
-        manifestVersion: manifestVersion(current) + 1,
-        integrity: current.integrity,
-      };
-      try {
-        parseComponentManifest(next);
-      } catch (error) {
-        throw new ImportError(IMPORT_ERROR_CODES.invalidEnvelope, error instanceof Error ? error.message : 'The component manifest is invalid.');
-      }
+      const next = nextManifest(current, manifest);
       await writeManifest(join(componentPath, 'component.json'), next);
       this.onCommitStep?.('manifest-written');
       return next;
     } finally {
       await release();
+    }
+  }
+
+  /**
+   * Edits several manifests as one change: every component is locked and
+   * checked before the first write, and a later failure restores the original
+   * bytes and throws `ManifestBatchError`. Earlier failures keep their own error.
+   */
+  async updateManifests(updates: ManifestUpdate[], options: ManifestBatchOptions = {}): Promise<ComponentManifest[]> {
+    const targets = updates
+      .map((update) => ({ ...update, componentPath: this.packagePath(update.namespace, update.slug) }))
+      .sort((left, right) => (left.componentPath < right.componentPath ? -1 : left.componentPath > right.componentPath ? 1 : 0));
+    const releases: Array<() => Promise<void>> = [];
+    try {
+      for (const { componentPath } of targets) releases.push(await acquireLock(componentPath));
+      const writes: Array<{ path: string; original: Buffer; next: StoredComponentManifest }> = [];
+      for (const { namespace, slug, componentPath, manifest, expected } of targets) {
+        const path = join(componentPath, 'component.json');
+        const current = await readStoredManifestAt(componentPath);
+        if (!current) throw new ImportError(IMPORT_ERROR_CODES.sourceNotFound, 'The component package was not found.', { namespace, slug });
+        // An older manifest stores no version and counts as version 1, so the version is always passed.
+        assertCurrentVersion(componentPath, current, optimisticOptions(manifest, { expectedManifestVersion: manifestVersion(manifest) }));
+        if (expected && stableStringify(expected) !== stableStringify(current)) throw new StaleManifestError('The component manifest changed while the update was prepared.', { componentPath });
+        writes.push({ path, original: await readFile(path), next: nextManifest(current, manifest) });
+      }
+      const prepared = await options.prepare?.();
+      if (prepared) releases.push(prepared.release);
+      // Other programs ignore the locks, and preparing takes long enough for one to edit a file.
+      for (const { path, original } of writes) {
+        if (!original.equals(await readFile(path))) throw new StaleManifestError('The component manifest changed while the update was prepared.', { path });
+      }
+      try {
+        for (const { path, next } of writes) {
+          await writeManifest(path, next);
+          this.onCommitStep?.('manifest-written');
+        }
+        await options.finalize?.();
+      } catch (error) {
+        const problems: unknown[] = [];
+        for (const { path, original } of writes) await replaceFile(path, original).catch((problem: unknown) => problems.push(problem));
+        await prepared?.restore().catch((problem: unknown) => problems.push(problem));
+        throw new ManifestBatchError(error, problems);
+      }
+      return writes.map(({ next }) => next);
+    } finally {
+      // One lock that cannot be removed must not keep the others held, or hide the first error.
+      for (const release of releases.reverse()) await release().catch(() => undefined);
     }
   }
 

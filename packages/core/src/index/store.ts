@@ -99,7 +99,7 @@ async function rowsFromManifests(catalogRoot: string): Promise<IndexRow[]> {
     try {
       manifest = parseComponentManifest(JSON.parse(await readFile(path, 'utf8')));
     } catch (error) {
-      throw new IndexError(INDEX_ERROR_CODES.manifestInvalid, 'A committed component manifest could not be indexed.', { path, cause: error instanceof Error ? error.message : String(error) });
+      throw new IndexError(INDEX_ERROR_CODES.manifestInvalid, `The component manifest ${path} is invalid, so the catalog could not be indexed.`, { path, cause: error instanceof Error ? error.message : String(error) });
     }
     rows.push({
       componentId: manifest.componentId,
