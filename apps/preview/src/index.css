@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@arkitectai/system/styles.css";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/inter";
@@ -16,8 +17,7 @@
   --brand-ink: color-mix(in oklab, var(--brand), var(--foreground) 25%);
 }
 
-:root,
-[data-theme="blocks-light"] {
+:root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --brand: #ea580c;
@@ -56,8 +56,7 @@
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
 }
 
-html.dark:not([data-theme]),
-[data-theme="blocks-dark"] {
+html.dark:not([data-theme]) {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --brand: #f97316;
@@ -207,28 +206,6 @@ html.dark:not([data-theme]),
   max-width: none;
 }
 
-.catalog-home-total {
-  font-family: var(--font-sans);
-  font-size: 6rem;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  line-height: 0.85;
-}
-
-.catalog-home-unit {
-  margin-bottom: 0.45rem;
-  font-size: 1.625rem;
-  font-weight: 500;
-  line-height: 1;
-}
-
-.collections-home-create {
-  max-width: 40rem;
-  margin-top: 2rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border);
-}
-
 .collection-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -329,6 +306,44 @@ html.dark:not([data-theme]),
   outline: none;
 }
 
+.category-siblings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.75rem -0.5rem 0;
+}
+
+.category-sibling {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0.125rem 0.5rem;
+  border-radius: calc(var(--radius) - 2px);
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+
+a.category-sibling:hover {
+  color: var(--foreground);
+}
+
+.category-sibling[aria-current] {
+  background: var(--muted);
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.category-sibling:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--ring);
+}
+
+@media (hover: none) {
+  .category-sibling {
+    min-height: 44px;
+  }
+}
+
 .gallery-empty {
   margin-top: 2.5rem;
   padding-top: 1.5rem;
@@ -344,103 +359,133 @@ nav[aria-label='Block catalog'] > div + div {
 }
 
 /* Bucket chips: sit under the mast and show one bucket at a time. */
-.bucket-jump {
+/* Tags index: compact link rows, so several hundred tags stay scannable. */
+.tag-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.75rem;
   margin-top: 1.5rem;
 }
 
-.bucket-jump-link {
-  display: inline-flex;
-  align-items: center;
+.tag-filter {
+  flex: 0 1 18rem;
+  min-width: 0;
+}
+
+.tag-list {
+  display: grid;
+  margin: 1.25rem 0 0;
+  padding: 0;
   gap: 0.5rem;
-  height: 32px;
-  padding: 0 0.75rem;
+  list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+}
+
+.tag-list > li {
+  min-width: 0;
+}
+
+.tag-row {
+  display: grid;
+  height: 100%;
+  padding: 0.625rem 0.875rem;
+  gap: 0.125rem 0.75rem;
+  align-content: start;
+  align-items: baseline;
   border: 1px solid var(--border);
   border-radius: 8px;
-  font-size: 0.8125rem;
-  background: transparent;
-  font-weight: 600;
-  color: var(--foreground);
-  cursor: pointer;
+  grid-template-columns: minmax(0, 1fr) auto;
   transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.bucket-jump-link:hover {
+.tag-row:hover {
   background: var(--muted);
 }
 
-/* Selected state uses ink and muted wash, never --accent: several playground
-   themes redefine --accent as orange, which would sink the orange count. */
-.bucket-jump-link[aria-pressed='true'] {
-  border-color: var(--foreground);
-  background: var(--muted);
+.tag-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
-.bucket-jump-link[aria-pressed='true'] .bucket-jump-count {
+.tag-row-name {
+  font-size: 0.875rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.tag-row-count,
+.tag-row-detail {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+/* The edit button sits on the row's second line, beside the link and not inside it. */
+.tag-list > li[data-editable] {
+  position: relative;
+}
+
+li[data-editable] .tag-row-detail {
+  min-height: 1.5rem;
+  padding-right: 2rem;
+}
+
+.tag-row-edit {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+
+.tag-row-edit:hover {
+  background: var(--accent);
   color: var(--foreground);
+}
+
+.tag-row-edit:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
+.tag-suggestions {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 48rem;
+  margin-top: 1.5rem;
+}
+
+.tag-suggestions-list {
+  border-top: 1px solid var(--border);
+}
+
+.tag-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--border);
 }
 
 @media (hover: none) {
-  .bucket-jump-link {
-    height: 44px;
-    padding: 0 1rem;
+  .tag-row-edit {
+    right: 0;
+    bottom: 0;
+    width: 2.75rem;
+    height: 2.75rem;
   }
 }
 
-.bucket-jump-link:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 1px var(--ring);
-}
-
-.bucket-jump-count {
-  font-weight: 500;
-  color: var(--muted-foreground);
-}
-
-/* A bucket is a chapter: generous space above, heading tight to its cards. */
-.bucket-section {
-  margin-top: 4rem;
-  scroll-margin-top: 0;
-}
-
-.bucket-section:first-of-type {
-  margin-top: 3rem;
-}
-
-.bucket-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 1rem;
-  row-gap: 0.25rem;
-  padding: 1rem 0 0.875rem;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid transparent;
-  background: var(--background);
-}
-
-.bucket-title {
-  font-size: 2rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  color: var(--foreground);
-}
-
-.bucket-meta {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--muted-foreground);
-}
-
-.bucket-count {
-  font-weight: 700;
-  color: var(--brand-ink);
+.tag-row-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  grid-column: 1 / -1;
 }
 
 /* Home grid, adapted from cmp_local_interactive-values-grid. Cells share
@@ -642,10 +687,6 @@ nav[aria-label='Block catalog'] > div + div {
   .hairline-tile:hover .hairline-meta {
     translate: none;
   }
-}
-
-.kit-mast-total {
-  color: var(--brand);
 }
 
 .collection-grid {

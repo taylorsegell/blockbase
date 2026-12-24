@@ -71,6 +71,28 @@ test('focused workflows load operation references and contain orchestration only
   assert.doesNotMatch(allGenerated, /(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)/);
 });
 
+test('tidying tags waits for approval and reports how to undo it', async () => {
+  const sources = [await read('skills/blockbase-organize/SKILL.md')];
+  for (const provider of [...providers, 'hermes']) sources.push(await read(`generated/${provider}/skills/blockbase-organize/SKILL.md`));
+  for (const skill of sources) {
+    const tidying = skill.slice(skill.indexOf('## Tidying tags'), skill.indexOf('## Rolling back'));
+    const steps = ['tag audit --json', 'Stop and wait for the user', 'history list --limit 1 --json', 'Apply only the approved rows', 'Stop at the first failure', 'history undo --to <commit>'].map((text) => tidying.indexOf(text));
+    assert.ok(steps.every((position) => position > 0), String(steps));
+    assert.deepEqual(steps, [...steps].sort((left, right) => left - right));
+    assert.match(tidying, /installed `blockbase` needs updating/);
+    assert.match(tidying, /HISTORY_NOT_RECORDED/);
+    assert.match(tidying, /rolls back the whole catalog/);
+    for (const name of ['merge', 'rename', 'delete', 'audit', 'aliases', 'forget']) assert.match(skill, new RegExp(`tag-${name}\\.md`));
+    assert.match(skill, /report it as unavailable\.\s*$/);
+  }
+  for (const name of ['merge', 'rename', 'delete', 'audit', 'aliases', 'forget']) {
+    assert.match(await read(`generated/claude-code/references/commands/tag-${name}.md`), new RegExp(`^# .blockbase tag ${name}`));
+    assert.ok(await read(`generated/hermes/skills/blockbase-organize/references/tag-${name}.md`));
+  }
+  assert.match(await read('SKILL.md'), /merging duplicate tags/);
+  assert.match(await read('hermes/SKILL.md'), /merging duplicate tags/);
+});
+
 test('capture and inbox share conservative source selection and verification', async () => {
   const capture = await read('skills/blockbase-capture/SKILL.md');
   const inbox = await read('skills/blockbase-inbox/SKILL.md');

@@ -47,6 +47,8 @@ const chunk = (text) => update({ sessionUpdate: 'agent_message_chunk', content: 
 let catalog;
 let cancelled;
 let deniedPrompt;
+let selectionFile;
+let pendingEdit;
 
 async function callTool(toolCallId, name, args, useText = false) {
   update({ sessionUpdate: 'tool_call', toolCallId, title: name, rawInput: args, status: 'in_progress' });
@@ -66,6 +68,14 @@ for await (const line of input) {
     reply(deniedPrompt, { stopReason: 'end_turn' });
     continue;
   }
+  if (id === 'edit-permission') {
+    if (result?.outcome?.optionId !== 'allow') throw new Error('The edit proposal tool was denied');
+    await callTool('edit', 'propose_component_edit', { edits: pendingEdit.edits });
+    // Tests alter the stored proposal, as a misbehaving adapter could.
+    chunk(selectionFile);
+    reply(pendingEdit.id, { stopReason: pendingEdit.stopReason });
+    continue;
+  }
   if (method === 'initialize') {
     if (vars.TEST_HANG === 'initialize') continue;
     if (startupDelay > 0) await delay(startupDelay);
@@ -78,6 +88,7 @@ for await (const line of input) {
     }
     if (vars.TEST_NEW_DUMP) writeFileSync(vars.TEST_NEW_DUMP, JSON.stringify({ meta: params._meta ?? null, servers: params.mcpServers.map(({ name }) => name) }));
     const [{ command, args }] = params.mcpServers;
+    selectionFile = args[args.indexOf('--catalog-read-only') + 2];
     catalog = new Client({ name: 'fixture', version: '1' });
     await catalog.connect(new StdioClientTransport({ command, args }));
     reply(id, {
@@ -116,6 +127,19 @@ for await (const line of input) {
       reply(id, { stopReason: 'end_turn' });
       continue;
     }
+    // `propose-edit <JSON edits>` asks for permission as a real adapter does; `propose-edit-cancelled` ends the turn as cancelled.
+    const proposal = /^propose-edit(-cancelled)? (.*)$/s.exec(text);
+    if (proposal) {
+      pendingEdit = { id, edits: JSON.parse(proposal[2]), stopReason: proposal[1] ? 'cancelled' : 'end_turn' };
+      write({
+        id: 'edit-permission', method: 'session/request_permission',
+        params: {
+          sessionId, toolCall: { toolCallId: 'edit', title: 'mcp__blockbase__propose_component_edit' },
+          options: [{ optionId: 'allow', kind: 'allow_once', name: 'Allow' }],
+        },
+      });
+      continue;
+    }
     if (text === 'read-selected' || text === 'wrong-revision') {
       const context = JSON.parse(params.prompt[0].text.split('\n').at(-1));
       if (context.view !== 'block') {
@@ -148,7 +172,7 @@ for await (const line of input) {
     if (tools.some(({ inputSchema }) => 'catalog_root' in inputSchema.properties || 'project_path' in inputSchema.properties)) {
       throw new Error('Catalog override in scoped MCP tools');
     }
-    if (tools.map((tool) => tool.name).sort().join() !== 'get_component,get_component_package,search_components') {
+    if (tools.map((tool) => tool.name).sort().join() !== 'get_component,get_component_package,propose_component_edit,search_components') {
       throw new Error('Unexpected tools in scoped MCP server');
     }
     if (text === 'evidence-errors') {

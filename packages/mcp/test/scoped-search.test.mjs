@@ -11,6 +11,7 @@ import { countCatalogComponents, importSource, rebuildIndex } from '@blockbase/c
 import { connectAgent, SESSION_ISOLATION_META } from '../dist/agent-connection.js';
 import { catalogToolResult } from '../dist/agent-tool-evidence.js';
 import { createMcpServer } from '../dist/server.js';
+import { snapshot } from '../../core/test/tag-catalog.mjs';
 import { useTempStateEnv } from './temp-state.mjs';
 
 after(useTempStateEnv());
@@ -138,4 +139,81 @@ test('SS5 an empty-match scoped search still reports the total', async (t) => {
   }, { query: 'nothing' });
   assert.deepEqual(result.structuredContent.results, []);
   assert.equal(result.structuredContent.catalogTotal, 7);
+});
+
+// Scenarios S1 and S2: the scoped tool that proposes a catalog edit.
+const PROPOSE = 'propose_component_edit';
+const FIX = { path: 'AlphaCard.tsx', old_text: 'alpha text', new_text: 'beta text' };
+
+async function editCatalog(t) {
+  const root = await scratch(t);
+  const catalogRoot = join(root, 'catalog');
+  const source = join(root, 'AlphaCard.tsx');
+  const revisions = [];
+  for (const text of ['first text', 'alpha text']) {
+    await writeFile(source, `export function AlphaCard() { return <div>${text}</div>; }\n`);
+    revisions.push(await importSource(source, { catalogRoot, namespace: 'fixture', slug: 'alpha-card' }));
+  }
+  const catalogSelectionFile = join(root, 'selection.json');
+  const server = createMcpServer({ catalogRoot, catalogReadOnly: true, catalogSelectionFile });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'edit-test', version: '1' });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  t.after(async () => { await client.close(); await server.close(); });
+  return {
+    client,
+    proposalFile: join(root, 'edit-proposal.json'),
+    snapshot: () => snapshot(catalogRoot, { except: ['index.sqlite-shm', 'index.sqlite-wal'] }),
+    select: (index) => writeFile(catalogSelectionFile, JSON.stringify(index === undefined ? null
+      : { componentId: revisions[index].manifest.componentId, revisionId: revisions[index].revisionId })),
+    propose: (edits = [FIX]) => client.callTool({ name: PROPOSE, arguments: { edits } }),
+  };
+}
+
+test('S1 the edit tool refuses with a bare code and stores no proposal', async (t) => {
+  const catalog = await editCatalog(t);
+  const before = await catalog.snapshot();
+  const refused = async (code, edits) => {
+    const result = await catalog.propose(edits);
+    assert.equal(result.isError, true);
+    assert.deepEqual(result.content, [{ type: 'text', text: code }]);
+    assert.notEqual(catalogToolResult(PROPOSE, result.content, true).message, 'The catalog tool failed.');
+    await assert.rejects(readFile(catalog.proposalFile), { code: 'ENOENT' });
+    assert.deepEqual(await catalog.snapshot(), before);
+  };
+  await catalog.select(undefined);
+  await refused('COMPONENT_NOT_SELECTED');
+  await catalog.select(0);
+  await refused('EDIT_NOT_CURRENT');
+  await catalog.select(1);
+  await refused('EDIT_PATH_NOT_ALLOWED', [{ ...FIX, path: '../component.json' }]);
+  await refused('EDIT_TEXT_NOT_MATCHED', [{ ...FIX, old_text: 'absent' }]);
+  const { env } = process;
+  env.BLOCKBASE_HISTORY = 'off';
+  try {
+    await refused('EDIT_HISTORY_UNAVAILABLE');
+  } finally {
+    delete env.BLOCKBASE_HISTORY;
+  }
+});
+
+test('S2 the edit tool exists only in scoped mode, takes no component and writes nothing to the catalog', async (t) => {
+  const catalog = await editCatalog(t);
+  const before = await catalog.snapshot();
+  await catalog.select(1);
+  const tool = (await catalog.client.listTools()).tools.find(({ name }) => name === PROPOSE);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['edits']);
+  const { structuredContent } = await catalog.propose();
+  assert.deepEqual(structuredContent, { proposalId: structuredContent.proposalId, fileCount: 1, requiresApproval: true });
+  assert.deepEqual(JSON.parse(await readFile(catalog.proposalFile, 'utf8')), { proposalId: structuredContent.proposalId, edits: [FIX] });
+  assert.deepEqual(await catalog.snapshot(), before);
+
+  for (const options of [{}, { catalogRoot: tmpdir(), catalogReadOnly: true }]) {
+    const server = createMcpServer(options);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'edit-test', version: '1' });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    t.after(async () => { await client.close(); await server.close(); });
+    assert(!(await client.listTools()).tools.some(({ name }) => name === PROPOSE));
+  }
 });

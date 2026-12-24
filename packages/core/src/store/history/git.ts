@@ -106,6 +106,11 @@ export async function commitCatalogChanges(catalogRoot: string, subject: string,
   return head.code === 0 ? head.stdout.trim() : undefined;
 }
 
+/** Gives changes made outside Blockbase since the last commit an entry of their own. */
+export function commitOutsideChanges(catalogRoot: string): Promise<string | undefined> {
+  return commitCatalogChanges(catalogRoot, 'Record changes made outside Blockbase', { 'Blockbase-Operation': 'external' });
+}
+
 /** Creates the catalog repository on first use and records whatever the catalog already holds. */
 export async function ensureCatalogHistory(catalogRoot: string): Promise<HistoryStatus> {
   if (historyDisabled()) return { enabled: false, reason: 'disabled' };
@@ -125,6 +130,10 @@ export type CatalogOperation<T> = {
   operation: string;
   /** One-line commit subject describing the change the operation made. */
   summary: (result: T) => string;
+  /** Receives the commit that recorded the operation; not called when nothing was recorded. */
+  onCommit?: (commit: string) => void;
+  /** Set when `run` records outside changes itself, so that it can hold its locks and fail when that is impossible. */
+  recordsOutsideChanges?: boolean;
 };
 
 async function bestEffort(task: () => Promise<unknown>): Promise<void> {
@@ -145,12 +154,16 @@ export async function recordCatalogOperation<T>(catalogRoot: string, describe: C
   if (operationScope.getStore()) return run();
   return operationScope.run(true, async () => {
     const root = resolve(catalogRoot);
-    await bestEffort(async () => {
-      if ((await ensureCatalogHistory(root)).enabled) await commitCatalogChanges(root, 'Record changes made outside Blockbase', { 'Blockbase-Operation': 'external' });
-    });
+    if (!describe.recordsOutsideChanges) {
+      await bestEffort(async () => {
+        if ((await ensureCatalogHistory(root)).enabled) await commitOutsideChanges(root);
+      });
+    }
     const result = await run();
     await bestEffort(async () => {
-      if ((await ensureCatalogHistory(root)).enabled) await commitCatalogChanges(root, describe.summary(result), { 'Blockbase-Operation': describe.operation, 'Blockbase-Actor': historyActor() });
+      if (!(await ensureCatalogHistory(root)).enabled) return;
+      const commit = await commitCatalogChanges(root, describe.summary(result), { 'Blockbase-Operation': describe.operation, 'Blockbase-Actor': historyActor() });
+      if (commit) describe.onCommit?.(commit);
     });
     return result;
   });

@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react';
 import { brandLabel } from '../lib/brand-label';
+import { tagHash } from '../lib/tags';
 
 function normalizeTags(raw: string[]): string[] {
   const out: string[] = [];
@@ -11,17 +12,25 @@ function normalizeTags(raw: string[]): string[] {
 }
 
 
-const chipClass =
-  'rounded-md bg-muted px-2 py-0.5 text-[0.6875rem] leading-5 text-muted-foreground';
+const chipClass = 'rounded-md bg-muted text-[0.6875rem] leading-5 text-muted-foreground';
+const chipActionClass =
+  'inline-flex min-h-6 min-w-6 items-center justify-center rounded-md transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
+
+function TagLink({ tag }: { tag: string }) {
+  return (
+    <a href={tagHash(tag)} className={`${chipActionClass} px-2`}>
+      {brandLabel(tag)}
+    </a>
+  );
+}
 
 export type TagEditorProps = {
   tags: string[];
   disabled: boolean;
   onChange: (tags: string[]) => void;
-  onFilterTag: (tag: string) => void;
 };
 
-export function TagEditor({ tags, disabled, onChange, onFilterTag }: TagEditorProps) {
+export function TagEditor({ tags, disabled, onChange }: TagEditorProps) {
   const [draft, setDraft] = useState('');
 
   if (disabled) {
@@ -29,14 +38,9 @@ export function TagEditor({ tags, disabled, onChange, onFilterTag }: TagEditorPr
     return (
       <div className="mt-4 flex flex-wrap gap-1.5">
         {tags.map((tag) => (
-          <button
-            key={tag}
-            type="button"
-            onClick={() => onFilterTag(tag)}
-            className={`${chipClass} transition-colors hover:text-foreground`}
-          >
-            {brandLabel(tag)}
-          </button>
+          <span key={tag} className={`${chipClass} inline-flex`}>
+            <TagLink tag={tag} />
+          </span>
         ))}
       </div>
     );
@@ -58,19 +62,13 @@ export function TagEditor({ tags, disabled, onChange, onFilterTag }: TagEditorPr
   return (
     <div className="mt-4 flex flex-wrap items-center gap-1.5">
       {tags.map((tag) => (
-        <span key={tag} className={`${chipClass} inline-flex items-center gap-1`}>
-          <button
-            type="button"
-            onClick={() => onFilterTag(tag)}
-            className="hover:text-foreground"
-          >
-            {brandLabel(tag)}
-          </button>
+        <span key={tag} className={`${chipClass} inline-flex items-center`}>
+          <TagLink tag={tag} />
           <button
             type="button"
             aria-label={`Remove tag ${brandLabel(tag)}`}
             onClick={() => onChange(tags.filter((item) => item !== tag))}
-            className="text-muted-foreground hover:text-foreground"
+            className={chipActionClass}
           >
             ×
           </button>

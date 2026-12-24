@@ -94,7 +94,7 @@ export const storedContextSchema = z.discriminatedUnion('view', [
 const reference = z.object({ componentId: z.string().min(1).max(160), revisionId: revisionSchema, displayName: z.string().max(160) }).strict();
 export const storedToolSchema = z.object({
   toolCallId: z.string().min(1).max(256),
-  title: z.enum(['search_components', 'get_component', 'get_component_package', 'inspect_project', 'prepare_adaptation', 'unsupported']).optional(),
+  title: z.enum(['search_components', 'get_component', 'get_component_package', 'inspect_project', 'prepare_adaptation', 'propose_component_edit', 'unsupported']).optional(),
   status: z.string().max(80).optional(),
   input: z.union([
     z.object({ query: z.string().max(240) }).strict(),
@@ -104,6 +104,7 @@ export const storedToolSchema = z.object({
     z.object({ kind: z.literal('search'), matches: z.array(reference).max(5), total: z.number().int().nonnegative() }).strict(),
     z.object({ kind: z.literal('component'), match: reference, category: z.string().max(80), framework: z.string().max(40), current: z.boolean() }).strict(),
     z.object({ kind: z.literal('adaptation'), bundleId: z.string().regex(/^bundle_[a-f0-9]{16}$/) }).strict(),
+    z.object({ kind: z.literal('edit'), proposalId: z.string().regex(/^edit_[a-f0-9]{16}$/), fileCount: z.number().int().positive() }).strict(),
     z.object({ kind: z.literal('error'), message: z.string().max(200) }).strict(),
   ]).optional(),
 }).strict();

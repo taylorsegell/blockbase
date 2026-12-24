@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchCatalog, fetchLibraryState, postCollection, postTags, type CollectionOp } from './api';
-import type { CatalogEntry, Collection, Family, LibraryState } from './types';
+import type { CatalogEntry, Collection, Family, LibraryState, TagAlias } from './types';
 
 export type { Collection, LibraryState };
 
@@ -44,19 +44,20 @@ export function useLibrary() {
   }, [refresh]);
 
   const saveTags = useCallback(
-    (componentId: string, tags: string[]) => {
+    (componentId: string, tags: string[], onRedirect?: (redirects: TagAlias[]) => void) => {
       const queue = tagQueues.current;
       const previous = queue.get(componentId) ?? Promise.resolve(true);
       const next = previous
         .catch(() => false)
         .then(async () => {
           try {
-            const saved = await postTags(componentId, tags);
+            const { state: saved, redirects } = await postTags(componentId, tags);
             setState(saved);
             setEntries((current) =>
               current ? current.map((entry) => (entry.componentId === componentId ? { ...entry, tags: saved.tagsBySlug[componentId] ?? tags } : entry)) : current,
             );
             setError(null);
+            if (redirects.length > 0) onRedirect?.(redirects);
             return true;
           } catch (err) {
             setError(errorMessage(err));

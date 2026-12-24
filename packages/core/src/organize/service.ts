@@ -2,11 +2,13 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { CONTRACT_VERSION, parseComponentManifest, stableStringify, type ComponentManifest } from '@blockbase/contracts';
 import { rebuildIndex } from '../index/store.js';
-import { initialCatalogMetadata, readCatalogMetadata, updateCatalogMetadata } from '../metadata/service.js';
+import { initialCatalogMetadata, readCatalogMetadata, updateCatalogMetadata, updateLockedCatalogMetadata } from '../metadata/service.js';
 import type { CollectionProjection } from '../projections/types.js';
+import { clearStaleLocks } from '../store/file-lock.js';
 import { recordCatalogOperation } from '../store/history/git.js';
 import { createRevisionStore } from '../store/revisions/store.js';
 import { ORGANIZE_ERROR_CODES, OrganizeError } from './errors.js';
+import { normalizeTag, readTagRules, resolveTagAlias, tagMatchKey } from './tag-rules.js';
 
 const FAMILY_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const COLLECTION_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -46,12 +48,6 @@ function assertFamilySlug(slug: string): string {
 function assertCollectionId(id: string): string {
   if (!COLLECTION_ID.test(id)) throw new OrganizeError(ORGANIZE_ERROR_CODES.invalidCollection, 'A collection id must be lowercase letters, numbers, and hyphens.', { id });
   return id;
-}
-
-function normalizeTag(tag: string): string {
-  const value = tag.trim().toLowerCase();
-  if (!value || /\s/.test(value)) throw new OrganizeError(ORGANIZE_ERROR_CODES.invalidTag, 'A tag must be a single non-empty token.', { tag });
-  return value;
 }
 
 export async function readTaxonomy(catalogRoot: string): Promise<TaxonomyFile> {
@@ -118,19 +114,19 @@ async function mutateManifest(catalogRoot: string, component: CatalogComponentRe
   return { componentId: next.componentId, namespace: next.namespace, slug: next.slug, category: next.category, tags: [...next.tags], manifest: next };
 }
 
-async function syncTagMetadata(catalogRoot: string, components: CatalogComponentRef[]): Promise<void> {
+async function syncTagMetadata(catalogRoot: string, components: CatalogComponentRef[], update = updateCatalogMetadata): Promise<void> {
   const counts = new Map<string, number>();
   for (const component of components) counts.set(component.slug, (counts.get(component.slug) ?? 0) + 1);
   const unique = Object.fromEntries(components.filter((component) => counts.get(component.slug) === 1).map((component) => [component.slug, component.tags]));
-  const known = new Set(Object.keys(unique));
-  const fallback = initialCatalogMetadata(unique, [], known);
-  const current = await readCatalogMetadata(catalogRoot, fallback);
-  await updateCatalogMetadata(catalogRoot, current, { tagsBySlug: { ...current.tagsBySlug, ...unique }, expectedVersion: current.metadataVersion }, known);
+  // A slug that two namespaces share has no tags entry, but collections may still hold it.
+  const known = new Set(counts.keys());
+  const current = await readCatalogMetadata(catalogRoot, initialCatalogMetadata(unique, [], known), known);
+  await update(catalogRoot, current, { tagsBySlug: { ...current.tagsBySlug, ...unique }, expectedVersion: current.metadataVersion }, known);
 }
 
-/** Re-derives metadata.json tags from the manifests, e.g. after a rollback restored older ones. */
-export async function resyncTagMetadata(catalogRoot: string): Promise<void> {
-  await syncTagMetadata(catalogRoot, await listCatalogComponents(catalogRoot));
+/** Re-derives metadata.json tags from the manifests, e.g. after a rollback restored older ones. Pass `lockHeld` when the caller holds the metadata lock. */
+export async function resyncTagMetadata(catalogRoot: string, options: { lockHeld?: boolean } = {}): Promise<void> {
+  await syncTagMetadata(catalogRoot, await listCatalogComponents(catalogRoot), options.lockHeld ? updateLockedCatalogMetadata : updateCatalogMetadata);
 }
 
 export async function listTags(catalogRoot: string, input?: string): Promise<{ components: Array<{ componentId: string; namespace: string; slug: string; tags: string[] }> }> {
@@ -139,24 +135,41 @@ export async function listTags(catalogRoot: string, input?: string): Promise<{ c
   return { components: selected.map(({ componentId, namespace, slug, tags }) => ({ componentId, namespace, slug, tags: [...tags].sort() })) };
 }
 
-export async function addTag(catalogRoot: string, input: string, tag: string): Promise<CatalogComponentRef> {
-  const value = normalizeTag(tag);
-  return recordCatalogOperation<CatalogComponentRef>(catalogRoot, { operation: 'tag.add', summary: (result) => `tag add ${value} → ${result.namespace}/${result.slug}` }, async () => {
+export type AddedTag = CatalogComponentRef & {
+  /** Present when the tag was a remembered old wording, so its kept tag was stored instead. */
+  redirected?: { from: string; to: string };
+};
+
+/** An unknown tag must be one word, but a remembered wording may hold spaces, so it is looked up first. */
+async function resolveNewTag(catalogRoot: string, tag: string): Promise<{ value: string; redirected?: { from: string; to: string } }> {
+  const to = resolveTagAlias(await readTagRules(catalogRoot), tag);
+  return to === undefined ? { value: normalizeTag(tag) } : { value: to, redirected: { from: tagMatchKey(tag), to } };
+}
+
+export async function addTag(catalogRoot: string, input: string, tag: string): Promise<AddedTag> {
+  await resolveNewTag(catalogRoot, tag);
+  await clearStaleLocks(catalogRoot);
+  const describe = ({ redirected, namespace, slug }: AddedTag) => `tag add ${redirected ? `${redirected.to} (from ${redirected.from})` : tagMatchKey(tag)} → ${namespace}/${slug}`;
+  return recordCatalogOperation<AddedTag>(catalogRoot, { operation: 'tag.add', summary: describe }, async () => {
+    const { value, redirected } = await resolveNewTag(catalogRoot, tag);
     const components = await listCatalogComponents(catalogRoot);
     const component = resolveCatalogComponent(components, input);
     const updated = await mutateManifest(catalogRoot, component, (manifest) => ({ ...manifest, tags: [...new Set([...manifest.tags, value])].sort() }));
     const next = components.map((entry) => (entry.componentId === updated.componentId ? updated : entry));
     await syncTagMetadata(catalogRoot, next);
-    return updated;
+    return redirected ? { ...updated, redirected } : updated;
   });
 }
 
+/** Removes every stored spelling of the tag. Remembered wordings are not followed. */
 export async function removeTag(catalogRoot: string, input: string, tag: string): Promise<CatalogComponentRef> {
-  const value = normalizeTag(tag);
+  const value = tagMatchKey(tag);
+  if (!value) throw new OrganizeError(ORGANIZE_ERROR_CODES.invalidTag, 'A tag must not be empty.', { tag });
+  await clearStaleLocks(catalogRoot);
   return recordCatalogOperation<CatalogComponentRef>(catalogRoot, { operation: 'tag.remove', summary: (result) => `tag remove ${value} → ${result.namespace}/${result.slug}` }, async () => {
     const components = await listCatalogComponents(catalogRoot);
     const component = resolveCatalogComponent(components, input);
-    const updated = await mutateManifest(catalogRoot, component, (manifest) => ({ ...manifest, tags: manifest.tags.filter((entry) => entry !== value) }));
+    const updated = await mutateManifest(catalogRoot, component, (manifest) => ({ ...manifest, tags: manifest.tags.filter((entry) => tagMatchKey(entry) !== value) }));
     const next = components.map((entry) => (entry.componentId === updated.componentId ? updated : entry));
     await syncTagMetadata(catalogRoot, next);
     return updated;

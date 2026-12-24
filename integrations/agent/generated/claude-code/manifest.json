@@ -1,6 +1,6 @@
 {
   "name": "blockbase",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "provider": "claude-code",
   "skillRoot": "skills",
   "executable": "blockbase",
@@ -13,7 +13,7 @@
     "blockbase-audit"
   ],
   "generatedFrom": "integrations/agent",
-  "sourceHash": "9e2bc7ea55e87174a2cdef36e0e21e6a41ec12756edbdf16553a5e806e4e5486",
+  "sourceHash": "0c101aefc93c465f10bc961afde1580325fcc21f0ec3a1ba2b90dc141e321978",
   "sourceFiles": [
     "PLUGIN.md",
     "SKILL.md",
@@ -64,8 +64,14 @@
     "references/commands/search.md",
     "references/commands/setup.md",
     "references/commands/tag-add.md",
+    "references/commands/tag-aliases.md",
+    "references/commands/tag-audit.md",
+    "references/commands/tag-delete.md",
+    "references/commands/tag-forget.md",
     "references/commands/tag-list.md",
+    "references/commands/tag-merge.md",
     "references/commands/tag-remove.md",
+    "references/commands/tag-rename.md",
     "references/commands/ui-service-install.md",
     "references/commands/ui-service-status.md",
     "references/commands/ui-service-uninstall.md",

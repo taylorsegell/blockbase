@@ -40,7 +40,7 @@ function trackPointer(event: PointerEvent<HTMLButtonElement>) {
 
 function CardPreviewStage({ id, name }: { id: string; name: string }) {
   const stage = useRef<HTMLDivElement>(null);
-  const inView = useInView(stage, { amount: 'some' });
+  const inView = useInView(stage, { amount: 'some', margin: '240px 0px' });
   const [failed, setFailed] = useState(false);
   const markFailed = useCallback(() => setFailed(true), []);
 
@@ -48,7 +48,7 @@ function CardPreviewStage({ id, name }: { id: string; name: string }) {
     <div ref={stage} className="hairline-preview-stage" aria-hidden="true">
       <Eye size={20} strokeWidth={1.5} />
       {inView && !failed ? (
-        <HoverPreviewLayer id={id} name={name} visible onFailure={markFailed} />
+        <HoverPreviewLayer id={id} name={name} visible fitContent onFailure={markFailed} />
       ) : null}
     </div>
   );
@@ -64,7 +64,7 @@ export function HairlineGrid({
   const hover = useHoverPreview(showPreviewStage ? [] : tiles.flatMap((tile) => (tile.previewId ? [tile.previewId] : [])));
 
   return (
-    <ul ref={ref} className={`hairline-grid ${className}`}>
+    <ul ref={ref} className={`hairline-grid ${className}${showPreviewStage ? ' hairline-previews' : ''}`}>
       {tiles.map((tile, index) => (
         <motion.li
           key={tile.key}

@@ -80,7 +80,7 @@ async function main() {
   assert(existsSync(bin), 'blockbase binary missing after install');
   const globalModules = join(dirs.prefix, 'lib', 'node_modules');
   const installed = JSON.parse(readFileSync(join(globalModules, '@blockbase', 'cli', 'package.json'), 'utf8'));
-  assert(installed.version === '0.3.2', `unexpected cli version ${installed.version}`);
+  assert(installed.version === '0.4.0', `unexpected cli version ${installed.version}`);
   assert(existsSync(join(globalModules, '@blockbase', 'cli', 'payload', 'generated', 'cursor', 'manifest.json')), 'agent payload missing from the cli tarball');
   assert(existsSync(join(globalModules, '@blockbase', 'preview', 'index.html')), 'preview index.html missing from tarball');
   step('npm install -g', `@blockbase/cli@${installed.version}`);

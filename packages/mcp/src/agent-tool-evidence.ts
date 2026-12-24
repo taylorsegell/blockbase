@@ -1,7 +1,8 @@
+import { COMPONENT_EDIT_ERRORS } from '@blockbase/core';
 import { z } from 'zod';
 
 export const READ_TOOLS = ['search_components', 'get_component', 'get_component_package'] as const;
-export const PROPOSAL_TOOLS = ['inspect_project', 'prepare_adaptation'] as const;
+export const PROPOSAL_TOOLS = ['inspect_project', 'prepare_adaptation', 'propose_component_edit'] as const;
 type ReadTool = (typeof READ_TOOLS)[number] | (typeof PROPOSAL_TOOLS)[number];
 export const catalogRevisionSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 
@@ -26,6 +27,8 @@ const ERROR_DETAILS = {
   COMPONENT_SELECTION_REQUIRED: 'That alias matches multiple components. Use an exact component ID.',
   INDEX_NOT_FOUND: 'The catalog index is unavailable.',
   INVALID_INPUT: 'The catalog tool received invalid parameters.',
+  COMPONENT_NOT_SELECTED: 'Select a component on the catalog page first.',
+  ...COMPONENT_EDIT_ERRORS,
   UNSUPPORTED_TOOL: 'The host denied permission for a tool outside the catalog read scope.',
 } as const;
 
@@ -38,6 +41,7 @@ export type AgentToolActivity = {
     | { kind: 'search'; matches: CatalogReference[]; total: number }
     | { kind: 'component'; match: CatalogReference; category: string; framework: string; current: boolean }
     | { kind: 'adaptation'; bundleId: string }
+    | { kind: 'edit'; proposalId: string; fileCount: number }
     | { kind: 'error'; message: string };
 };
 
@@ -89,6 +93,10 @@ export function catalogToolResult(name: ReadTool, raw: unknown, failed: boolean)
   if (name === 'prepare_adaptation') {
     const parsed = z.object({ bundleId: z.string().regex(/^bundle_[a-f0-9]{16}$/) }).safeParse(result);
     return parsed.success ? { kind: 'adaptation', bundleId: parsed.data.bundleId } : undefined;
+  }
+  if (name === 'propose_component_edit') {
+    const parsed = z.object({ proposalId: z.string().regex(/^edit_[a-f0-9]{16}$/), fileCount: z.number().int().positive() }).safeParse(result);
+    return parsed.success ? { kind: 'edit', ...parsed.data } : undefined;
   }
   if (name === 'search_components') {
     const parsed = searchSchema.safeParse(result);

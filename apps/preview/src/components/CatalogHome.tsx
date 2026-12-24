@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Layers, Tag, ToyBrick } from 'lucide-react';
+import { ArkitectHome } from './ArkitectHome';
+import { ArkitectScope } from './arkitect-scope';
+import './arkitect-home.css';
+import { useTheme } from './theme-provider';
 import { HairlineGrid, type HairlineTile } from './HairlineGrid';
 import { FilterBar, type Filter, type FilterFieldDef } from './chrome/FilterBar';
 import type { CatalogEntry as BlockEntry } from '../library/types';
@@ -58,33 +62,12 @@ function bucketLabel(bucket: string | null) {
   return bucket ? bucketHeading(bucket) : '';
 }
 
-function plural(count: number, noun: string, many = `${noun}s`) {
-  return `${count} ${count === 1 ? noun : many}`;
-}
-
-function namePreview(names: string[], limit = 3) {
-  const shown = names.slice(0, limit).join(', ');
-  return names.length > limit ? `${shown} +${names.length - limit}` : shown;
-}
-
-function shelfTile(shelf: Shelf, onOpen: () => void): HairlineTile {
-  const names = shelf.blocks.map((block) => block.displayName).sort((a, b) => a.localeCompare(b));
-
-  return {
-    key: `${shelf.bucket}:${shelf.category}`,
-    meta: plural(shelf.blocks.length, 'block'),
-    title: shelf.label,
-    description: namePreview(names),
-    label: `${shelf.label}, ${plural(shelf.blocks.length, 'block')}`,
-    onOpen,
-  };
-}
-
 function blockTile(block: BlockEntry, onOpen: () => void): HairlineTile {
   return {
     key: block.componentId,
     previewId: block.componentId,
-    meta: bucketLabel(block.bucket) || brandLabel(block.namespace),
+    // No bucket line: every card in a category would repeat it.
+    meta: '',
     title: block.displayName,
     description: block.tags.length ? tagPreview(block.tags) : categoryLabel(block.category),
     label: `Open ${block.displayName}`,
@@ -104,6 +87,7 @@ export function CatalogHome({
   onShowAll,
 }: CatalogHomeProps) {
   const [filters, setFilters] = useState<Filter[]>([]);
+  const { mode } = useTheme();
   const active = useMemo(() => {
     if (!categoryId) return undefined;
     const matches = shelves.filter((shelf) => shelf.category === categoryId);
@@ -117,10 +101,10 @@ export function CatalogHome({
     return {
       category: categoryId,
       label: matches[0].label,
+      bucket: matches[0].bucket,
       blocks,
     };
   }, [categoryId, shelves]);
-  const inCategory = Boolean(categoryId);
 
   useEffect(() => {
     setFilters([]);
@@ -194,14 +178,7 @@ export function CatalogHome({
   // The hash is the source of truth: `#bucket/<id>` focuses a known bucket, `#home` shows all.
   const bucket = bucketKnown ? bucketId! : null;
 
-  // Back to the page top (the chip bar is not sticky) once the filtered render has committed.
-  useEffect(() => {
-    if (bucket && bucket === bucketId) document.querySelector('.catalog-home')?.scrollIntoView({ block: 'start' });
-  }, [bucket, bucketId]);
-
-  const shownGroups = bucket
-    ? bucketGroups.filter((group) => group.id === bucket)
-    : bucketGroups;
+  const siblings = active ? (bucketGroups.find((group) => group.id === active.bucket)?.items ?? []) : [];
 
   const visibleBlocks = useMemo(() => {
     if (!active) return [];
@@ -210,96 +187,63 @@ export function CatalogHome({
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, [active, filters]);
 
-  return (
-    <div className="catalog-home min-h-full bg-background px-8 pb-16 pt-6 sm:px-10">
-      {inCategory ? (
-        <button type="button" onClick={onBack} className="gallery-back">
-          <ArrowLeft className="size-3.5" />
-          All categories
-        </button>
-      ) : null}
+  if (!categoryId) {
+    return (
+      <ArkitectHome
+        total={total}
+        groups={bucketGroups}
+        bucket={bucket}
+        onSelect={(id) => id ? onOpenBucket(id) : onShowAll()}
+        onOpenCategory={onOpenCategory}
+      />
+    );
+  }
 
-      <h1 className="catalog-home-mast flex items-end gap-3">
-        <span
-          className={`catalog-home-total tabular-nums ${
-            inCategory ? 'kit-mast-total' : 'text-foreground'
-          }`}
-        >
-          {inCategory ? (active?.blocks.length ?? 0) : total}
-        </span>{' '}
-        <span className="catalog-home-unit text-muted-foreground">
-          {inCategory ? (active?.label ?? 'Category') : 'blocks'}
-        </span>
+  const page = (
+    <div className="catalog-home ark-page">
+      <button type="button" onClick={onBack} className="gallery-back">
+        <ArrowLeft className="size-3.5" />
+        All categories
+      </button>
+
+      <h1 className="catalog-home-mast ark-mast">
+        {active?.label ?? 'Category'} <span className="tabular-nums">{active?.blocks.length ?? 0}</span>
       </h1>
 
-      {inCategory ? (
-        <div className="catalog-filter-bar">
-          <FilterBar
-            fields={fields}
-            value={filters}
-            onChange={setFilters}
-            aria-label="Component filters"
-          />
-        </div>
+      {active && siblings.length > 1 ? (
+        <nav className="category-siblings" aria-label={`Categories in ${bucketHeading(active.bucket)}`}>
+          {siblings.map(({ category, label }) =>
+            category === active.category ? (
+              <span key={category} aria-current="page" className="category-sibling">{label}</span>
+            ) : (
+              <a key={category} href={`#category/${encodeURIComponent(category)}`} className="category-sibling">{label}</a>
+            ),
+          )}
+        </nav>
       ) : null}
 
-      {inCategory && !active ? (
+      <div className="catalog-filter-bar">
+        <FilterBar
+          fields={fields}
+          value={filters}
+          onChange={setFilters}
+          aria-label="Component filters"
+        />
+      </div>
+
+      {!active ? (
         <p className="gallery-empty">No category matches that filter.</p>
-      ) : inCategory ? (
-        visibleBlocks.length === 0 ? (
-          <p className="gallery-empty">No components match that filter.</p>
-        ) : (
-          <HairlineGrid
-            className="catalog-grid"
-            tiles={visibleBlocks.map((block) => blockTile(block, () => onOpen(block.componentId, visibleBlocks.map((item) => item.componentId))))}
-          />
-        )
-      ) : bucketGroups.length === 0 ? (
-        <p className="gallery-empty">No categories yet.</p>
+      ) : visibleBlocks.length === 0 ? (
+        <p className="gallery-empty">No components match that filter.</p>
       ) : (
-        <>
-          {bucketGroups.length > 1 ? (
-            <div className="bucket-jump" role="group" aria-label="Show bucket">
-              {[{ id: null as string | null, label: 'All', blockCount: total }, ...bucketGroups].map(
-                ({ id, label, blockCount }) => (
-                  <button
-                    key={id ?? 'all'}
-                    type="button"
-                    className="bucket-jump-link"
-                    aria-pressed={bucket === id}
-                    onClick={() => (id ? onOpenBucket(id) : onShowAll())}
-                  >
-                    {label}
-                    <span className="bucket-jump-count tabular-nums">{blockCount}</span>
-                  </button>
-                ),
-              )}
-            </div>
-          ) : null}
-          {shownGroups.map(({ id, label, items, blockCount }) => (
-            <section
-              key={id}
-              className="bucket-section"
-              aria-labelledby={`bucket-${id}-heading`}
-            >
-              <header className="bucket-head">
-                <h2 id={`bucket-${id}-heading`} className="bucket-title">
-                  {label}
-                </h2>
-                <p className="bucket-meta tabular-nums">
-                  <span className="bucket-count">{blockCount}</span>
-                  {' '}
-                  {blockCount === 1 ? 'block' : 'blocks'} in {plural(items.length, 'category', 'categories')}
-                </p>
-              </header>
-              <HairlineGrid
-                className="catalog-grid"
-                tiles={items.map((shelf) => shelfTile(shelf, () => onOpenCategory(shelf.category)))}
-              />
-            </section>
-          ))}
-        </>
+        <HairlineGrid
+          className="catalog-grid"
+          showPreviewStage
+          tiles={visibleBlocks.map((block) => blockTile(block, () => onOpen(block.componentId, visibleBlocks.map((item) => item.componentId))))}
+        />
       )}
     </div>
   );
+
+  return <ArkitectScope theme={mode}>{page}</ArkitectScope>;
 }

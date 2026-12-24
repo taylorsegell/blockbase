@@ -2,7 +2,7 @@
 name: blockbase-inbox
 description: This skill should be used when the user asks to "park this component", "hold this paste", "add this to the Blockbase inbox", "stage this path for later", "list parked items", "show this inbox item", "import this parked item", or "discard this inbox item".
 metadata:
-  version: 0.3.2
+  version: 0.4.0
 ---
 
 # Blockbase inbox

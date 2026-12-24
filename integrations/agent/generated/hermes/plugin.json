@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "blockbase",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Save the UI components you like to a local catalog, then find and adapt them to each project. Runs on your machine through the Blockbase CLI and MCP server.",
   "author": { "name": "Taylor Segell" },
   "homepage": "https://github.com/taylorsegell/blockbase",

@@ -1,124 +1,79 @@
-/* Arkitect Theme - Alpine Terminal direction (Night Ink + Summit Orange) */
+/* Arkitect theme: the @arkitectai/system palette mapped onto the catalog's tokens. */
 
-/* Light mode */
 [data-theme="arkitect-light"] {
- --background: oklch(0.97 0.01 85);
- --foreground: oklch(0.18 0.02 50);
- --card: oklch(1 0.006 85);
- --card-foreground: oklch(0.18 0.02 50);
- --popover: oklch(0.99 0.006 85);
- --popover-foreground: oklch(0.18 0.02 50);
- --primary: oklch(0.60 0.19 42);
- --primary-foreground: oklch(0.99 0.006 85);
- --secondary: oklch(0.93 0.01 85);
- --secondary-foreground: oklch(0.18 0.02 50);
- --muted: oklch(0.94 0.008 85);
- --muted-foreground: oklch(0.45 0.015 55);
- --accent: oklch(0.90 0.05 50);
- --accent-foreground: oklch(0.18 0.02 50);
- --destructive: oklch(0.577 0.245 27.325);
- --destructive-foreground: oklch(1 0 0);
- --border: oklch(0.88 0.01 70);
- --input: oklch(0.93 0.01 85);
- --ring: oklch(0.60 0.19 42);
- --chart-1: oklch(0.60 0.19 42);
- --chart-2: oklch(0.55 0.14 42);
- --chart-3: oklch(0.42 0.11 42);
- --chart-4: oklch(0.70 0.02 60);
- --chart-5: oklch(0.45 0.015 55);
- --radius: 0rem;
- --sidebar: oklch(0.95 0.01 85);
- --sidebar-foreground: oklch(0.18 0.02 50);
- --sidebar-primary: oklch(0.60 0.19 42);
- --sidebar-primary-foreground: oklch(0.99 0.006 85);
- --sidebar-accent: oklch(0.90 0.05 50);
- --sidebar-accent-foreground: oklch(0.18 0.02 50);
- --sidebar-border: oklch(0.88 0.01 70);
- --sidebar-ring: oklch(0.60 0.19 42);
- --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
- --font-serif: 'Bebas Neue', ui-sans-serif, sans-serif;
- --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', monospace;
- --shadow-color: hsl(30 10% 20%);
- --shadow-opacity: 0.1;
- --shadow-blur: 3px;
- --shadow-spread: 0px;
- --shadow-offset-x: 0px;
- --shadow-offset-y: 1px;
- --letter-spacing: 0.02em;
- --spacing: 0.25rem;
- --shadow-2xs: 0px 1px 2px 0px hsl(30 10% 20% / 0.05);
- --shadow-xs: 0px 1px 2px 0px hsl(30 10% 20% / 0.05);
- --shadow-sm:
- 0px 1px 2px 0px hsl(30 10% 20% / 0.1), 0px 1px 2px -1px hsl(30 10% 20% / 0.1);
- --shadow:
- 0px 1px 2px 0px hsl(30 10% 20% / 0.1), 0px 1px 2px -1px hsl(30 10% 20% / 0.1);
- --shadow-md:
- 0px 1px 2px 0px hsl(30 10% 20% / 0.1), 0px 2px 4px -1px hsl(30 10% 20% / 0.1);
- --shadow-lg:
- 0px 1px 2px 0px hsl(30 10% 20% / 0.1), 0px 4px 6px -1px hsl(30 10% 20% / 0.1);
- --shadow-xl:
- 0px 1px 2px 0px hsl(30 10% 20% / 0.1), 0px 8px 10px -1px hsl(30 10% 20% / 0.1);
- --shadow-2xl: 0px 1px 2px 0px hsl(30 10% 20% / 0.25);
- --tracking-normal: 0.02em;
+  --background: #ececec;
+  --foreground: #0a0a0a;
+  --brand: #ec5c13;
+  --card: #f6f6f6;
+  --card-foreground: #0a0a0a;
+  --popover: #fbfbfb;
+  --popover-foreground: #0a0a0a;
+  --primary: #0a0a0a;
+  --primary-foreground: #fff;
+  --secondary: rgb(0 0 0 / 5%);
+  --secondary-foreground: #0a0a0a;
+  --muted: rgb(0 0 0 / 5%);
+  --muted-foreground: rgb(0 0 0 / 64%);
+  --accent: rgb(0 0 0 / 6%);
+  --accent-foreground: #0a0a0a;
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: #fff;
+  --border: rgb(0 0 0 / 10%);
+  --input: rgb(0 0 0 / 20%);
+  --ring: rgb(0 0 0 / 64%);
+  --chart-1: #ec5c13;
+  --chart-2: #a44010;
+  --chart-3: rgb(0 0 0 / 74%);
+  --chart-4: rgb(0 0 0 / 46%);
+  --chart-5: rgb(0 0 0 / 20%);
+  --radius: 6px;
+  --sidebar: #f6f6f6;
+  --sidebar-foreground: #0a0a0a;
+  --sidebar-primary: #0a0a0a;
+  --sidebar-primary-foreground: #fff;
+  --sidebar-accent: rgb(0 0 0 / 6%);
+  --sidebar-accent-foreground: #0a0a0a;
+  --sidebar-border: rgb(0 0 0 / 10%);
+  --sidebar-ring: #ec5c13;
+  --font-sans: 'Inter Variable', 'Inter Display', Arial, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', monospace;
 }
 
-/* Dark mode - "Night Ink" canvas, the design system's native direction */
 [data-theme="arkitect-dark"] {
- --background: oklch(0.08 0 0);
- --foreground: oklch(0.929 0.019 86.6);
- --card: oklch(0.12 0 0);
- --card-foreground: oklch(0.929 0.019 86.6);
- --popover: oklch(0.10 0 0);
- --popover-foreground: oklch(0.929 0.019 86.6);
- --primary: oklch(0.70 0.20 45);
- --primary-foreground: oklch(0.08 0 0);
- --secondary: oklch(0.18 0 0);
- --secondary-foreground: oklch(0.929 0.019 86.6);
- --muted: oklch(0.25 0 0);
- --muted-foreground: oklch(0.68 0 0);
- --accent: oklch(0.55 0.14 42);
- --accent-foreground: oklch(0.08 0 0);
- --destructive: oklch(0.577 0.245 27.325);
- --destructive-foreground: oklch(1 0 0);
- --border: oklch(0.28 0 0);
- --input: oklch(0.08 0 0);
- --ring: oklch(0.70 0.20 45);
- --chart-1: oklch(0.70 0.20 45);
- --chart-2: oklch(0.55 0.14 42);
- --chart-3: oklch(0.42 0.11 42);
- --chart-4: oklch(0.45 0 0);
- --chart-5: oklch(0.68 0 0);
- --radius: 0rem;
- --sidebar: oklch(0.06 0 0);
- --sidebar-foreground: oklch(0.929 0.019 86.6);
- --sidebar-primary: oklch(0.70 0.20 45);
- --sidebar-primary-foreground: oklch(0.08 0 0);
- --sidebar-accent: oklch(0.18 0 0);
- --sidebar-accent-foreground: oklch(0.929 0.019 86.6);
- --sidebar-border: oklch(0.28 0 0);
- --sidebar-ring: oklch(0.70 0.20 45);
- --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
- --font-serif: 'Bebas Neue', ui-sans-serif, sans-serif;
- --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', monospace;
- --shadow-color: hsl(0 0% 0%);
- --shadow-opacity: 0.4;
- --shadow-blur: 3px;
- --shadow-spread: 0px;
- --shadow-offset-x: 0px;
- --shadow-offset-y: 1px;
- --letter-spacing: 0.02em;
- --spacing: 0.25rem;
- --shadow-2xs: 0px 1px 2px 0px hsl(0 0% 0% / 0.3);
- --shadow-xs: 0px 1px 2px 0px hsl(0 0% 0% / 0.3);
- --shadow-sm:
- 0px 1px 2px 0px hsl(0 0% 0% / 0.3), 0px 1px 2px -1px hsl(0 0% 0% / 0.3);
- --shadow:
- 0px 1px 2px 0px hsl(0 0% 0% / 0.3), 0px 1px 2px -1px hsl(0 0% 0% / 0.3);
- --shadow-md:
- 0px 1px 2px 0px hsl(0 0% 0% / 0.3), 0px 2px 4px -1px hsl(0 0% 0% / 0.3);
- --shadow-lg:
- 0px 1px 2px 0px hsl(0 0% 0% / 0.3), 0px 4px 6px -1px hsl(0 0% 0% / 0.3);
- --shadow-xl:
- 0px 1px 2px 0px hsl(0 0% 0% / 0.3), 0px 8px 10px -1px hsl(0 0% 0% / 0.3);
- --shadow-2xl: 0px 1px 2px 0px hsl(0 0% 0% / 0.5);
+  --background: #060606;
+  --foreground: #fff;
+  --brand: #ec5c13;
+  --card: #0d0d0d;
+  --card-foreground: #fff;
+  --popover: #101010;
+  --popover-foreground: #fff;
+  --primary: #fff;
+  --primary-foreground: #060606;
+  --secondary: rgb(255 255 255 / 5%);
+  --secondary-foreground: #fff;
+  --muted: rgb(255 255 255 / 5%);
+  --muted-foreground: rgb(255 255 255 / 53%);
+  --accent: rgb(255 255 255 / 7%);
+  --accent-foreground: #fff;
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: #fff;
+  --border: rgb(255 255 255 / 8%);
+  --input: rgb(255 255 255 / 16%);
+  --ring: rgb(255 255 255 / 53%);
+  --chart-1: #ec5c13;
+  --chart-2: #a44010;
+  --chart-3: rgb(255 255 255 / 72%);
+  --chart-4: rgb(255 255 255 / 53%);
+  --chart-5: rgb(255 255 255 / 16%);
+  --radius: 6px;
+  --sidebar: #0d0d0d;
+  --sidebar-foreground: #fff;
+  --sidebar-primary: #fff;
+  --sidebar-primary-foreground: #060606;
+  --sidebar-accent: rgb(255 255 255 / 7%);
+  --sidebar-accent-foreground: #fff;
+  --sidebar-border: rgb(255 255 255 / 8%);
+  --sidebar-ring: #ec5c13;
+  --font-sans: 'Inter Variable', 'Inter Display', Arial, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', monospace;
 }

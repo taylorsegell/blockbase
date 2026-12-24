@@ -6,7 +6,7 @@
 #   3. the plugin data directory install made by the hook
 #   4. npx, last: a login service installed from an npx cache path could later disappear
 #      when npm prunes its cache, so prefer the persistent installs above.
-VERSION="0.3.2"
+VERSION="0.4.0"
 
 self=$0
 case "$self" in */*) ;; *) self=$(command -v -- "$self" 2>/dev/null || printf '%s' "$self") ;; esac

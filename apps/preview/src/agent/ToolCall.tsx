@@ -7,6 +7,7 @@ const toolLabels = {
   unsupported: 'Unsupported tool',
   inspect_project: 'Inspect destination',
   prepare_adaptation: 'Prepare adaptation',
+  propose_component_edit: 'Propose component edit',
 };
 
 function PreviewLink({ catalogOrigin, component }: {
@@ -71,6 +72,7 @@ export function ToolCall({ tool, catalogOrigin, marker }: { tool: AgentToolActiv
       )}
       {result?.kind === 'error' && <p className="tool-error">{result.message}</p>}
       {result?.kind === 'adaptation' && <p>Proposal ready for review.</p>}
+      {result?.kind === 'edit' && <p>Proposed a change to {result.fileCount} {result.fileCount === 1 ? 'file' : 'files'}.</p>}
       {!result && status === 'completed' && tool.title !== 'inspect_project' && <p className="tool-status">Result details unavailable.</p>}
     </li>
   );

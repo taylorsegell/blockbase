@@ -18,6 +18,7 @@ import {
   catalogHistoryHealth,
   diagnoseIndex,
   IndexError,
+  OrganizeError,
   importSource,
   importSourceWithExtras,
   importPaste,
@@ -65,7 +66,7 @@ import {
 } from '@blockbase/core';
 import { runAgentCheck, runAgentLink, runAgentProviderCheck, runAgentProviderInstall, runAgentProviderLink, runAgentProviderRemove, runAgentProviderUpdate, runAgentUnlink } from './agent/lifecycle.js';
 import { isHelpRequest, renderHelp } from './help.js';
-import { executeLibrary } from './library.js';
+import { executeLibrary, libraryExitCode, redirectWarnings, tagSummary } from './library.js';
 import { listCatalog } from './catalogList.js';
 import { resolveCatalogRoot } from './catalogRoot.js';
 import { CliFailure } from './errors.js';
@@ -107,6 +108,10 @@ type ParsedArgs = {
   mcp: boolean;
   path?: string;
   tags: string[];
+  /** tag merge: the tags to merge. */
+  mergeTags: string[];
+  into?: string;
+  sourceNames: boolean;
   from?: '21st';
   demo?: string;
   sourceType?: SourceType;
@@ -291,7 +296,7 @@ function operationFromTokens(args: string[]): CliOperation {
   if (args[0] === 'catalog' && args[1] === 'list') return 'catalog.list';
   if (args[0] === 'catalog' && args[1] === 'migrate') return 'catalog.migrate';
   if (args[0] === 'inbox' && (args[1] === 'add' || args[1] === 'list' || args[1] === 'show' || args[1] === 'import' || args[1] === 'discard')) return `inbox.${args[1]}`;
-  if (args[0] === 'tag' && (args[1] === 'add' || args[1] === 'remove' || args[1] === 'list')) return `tag.${args[1]}`;
+  if (args[0] === 'tag' && (args[1] === 'add' || args[1] === 'remove' || args[1] === 'list' || args[1] === 'merge' || args[1] === 'rename' || args[1] === 'delete' || args[1] === 'audit' || args[1] === 'aliases' || args[1] === 'forget')) return `tag.${args[1]}`;
   if (args[0] === 'collection' && (args[1] === 'create' || args[1] === 'add' || args[1] === 'remove' || args[1] === 'reorder' || args[1] === 'delete' || args[1] === 'list')) return `collection.${args[1]}`;
   if (args[0] === 'family' && (args[1] === 'set' || args[1] === 'list')) return `family.${args[1]}`;
   if (args[0] === 'history' && (args[1] === 'list' || args[1] === 'undo' || args[1] === 'restore')) return `history.${args[1]}`;
@@ -338,6 +343,9 @@ function parseArgs(args: string[]): ParsedArgs {
   let mcp = false;
   let path: string | undefined;
   const tags: string[] = [];
+  let mergeTags: string[] = [];
+  let into: string | undefined;
+  let sourceNames = false;
   let from: string | undefined;
   let demo: string | undefined;
   let sourceType: string | undefined;
@@ -368,6 +376,16 @@ function parseArgs(args: string[]): ParsedArgs {
       mcp = true;
     } else if (argument === '--create') {
       create = true;
+    } else if (argument === '--source-names') {
+      sourceNames = true;
+    } else if (argument === '--into') {
+      const value = args[index + 1];
+      if (!value || value.startsWith('-')) throw new UsageError(operation, '--into requires a tag');
+      into = value;
+      index += 1;
+    } else if (argument.startsWith('--into=')) {
+      into = argument.slice('--into='.length);
+      if (!into) throw new UsageError(operation, '--into requires a tag');
     } else if (argument === '--open') {
       open = true;
     } else if (argument === '--no-service') {
@@ -617,13 +635,16 @@ function parseArgs(args: string[]): ParsedArgs {
   if (libraryCommand) {
     const [group, verb] = operation.split('.');
     if (positional[0] !== group || positional[1] !== verb) throw new UsageError(operation, `expected '${group} ${verb}'`);
-    const valued = new Set(['inbox.show', 'inbox.import', 'inbox.discard', 'tag.add', 'tag.remove', 'family.set', 'history.restore']);
+    const valued = new Set(['inbox.show', 'inbox.import', 'inbox.discard', 'tag.add', 'tag.remove', 'tag.rename', 'tag.delete', 'tag.forget', 'family.set', 'history.restore']);
     if (operation === 'inbox.add') {
       if (positional.length === 3 && positional[2] === '-' && path === undefined) source = '-';
       else if (positional.length !== 2 || path === undefined) throw new UsageError(operation, 'inbox add requires --path <path> or a stdin paste (-)');
     } else if (operation === 'tag.list' || operation === 'history.list') {
       if (positional.length === 3) source = positional[2];
       else if (positional.length !== 2) throw new UsageError(operation, `expected '${group} ${verb} [component]'`);
+    } else if (operation === 'tag.merge') {
+      mergeTags = positional.slice(2);
+      if (sourceNames === (mergeTags.length > 0)) throw new UsageError(operation, 'tag merge requires either the tags to merge or --source-names');
     } else if (valued.has(operation)) {
       if (positional.length !== 3) throw new UsageError(operation, `expected '${group} ${verb} <value>'`);
       source = positional[2];
@@ -684,7 +705,16 @@ function parseArgs(args: string[]): ParsedArgs {
   if (collectionMembership && !slug) throw new UsageError(operation, '--slug is required');
   if (family !== undefined && operation !== 'family.set') throw new UsageError(operation, '--family is only valid for family set');
   if (operation === 'family.set' && !family) throw new UsageError(operation, '--family is required');
-  if (create && operation !== 'family.set') throw new UsageError(operation, '--create is only valid for family set');
+  if (create && operation !== 'family.set' && operation !== 'tag.merge') throw new UsageError(operation, '--create is only valid for family set and tag merge');
+  if (sourceNames && operation !== 'tag.merge') throw new UsageError(operation, '--source-names is only valid for tag merge');
+  if (sourceNames && create) throw new UsageError(operation, '--create is not needed with --source-names');
+  if (into !== undefined && operation !== 'tag.merge' && operation !== 'tag.rename') throw new UsageError(operation, '--into is only valid for tag merge and tag rename');
+  if ((operation === 'tag.merge' || operation === 'tag.rename') && into === undefined) throw new UsageError(operation, '--into <tag> is required');
+  if (operation === 'tag.merge' || operation === 'tag.rename' || operation === 'tag.delete') {
+    if (dryRun && apply) throw new UsageError(operation, 'pass --dry-run or --apply, not both');
+  } else if (operation.startsWith('tag.') && operation !== 'tag.list' && (dryRun || apply)) {
+    throw new UsageError(operation, `${operation.replace('.', ' ')} does not accept --dry-run or --apply`);
+  }
   if (position !== undefined && operation !== 'collection.reorder') throw new UsageError(operation, '--index is only valid for collection reorder');
   if (operation === 'collection.reorder' && position === undefined) throw new UsageError(operation, '--index is required');
   if (steps !== undefined && operation !== 'history.undo') throw new UsageError(operation, '--steps is only valid for history undo');
@@ -710,7 +740,7 @@ function parseArgs(args: string[]): ParsedArgs {
   if (operation === 'theme.validate' && (project || dryRun || apply)) throw new UsageError(operation, 'theme validate accepts only a theme path');
   if (operation === 'theme.init' && (project || dryRun || apply)) throw new UsageError(operation, 'theme init accepts only a theme name');
   if (!['adapt', 'add', 'catalog.migrate', 'theme.init', 'theme.derive'].includes(operation) && out !== undefined) throw new UsageError(operation, '--out is only valid for adapt, add, catalog migrate, theme init, or theme derive');
-  return { operation, catalog, home, provider, scope, source, manifest, entryPoint, namespace, slug, displayName, cwd, revision, project, profile, framework, language, runtime, stylingModes, limit, confidenceMargin, out, dryRun, apply, json, target, baseline, resume, mcp, path, tags, from: from as '21st' | undefined, demo, sourceType: sourceType as SourceType | undefined, sourceUrl, license, author, id, title, family, create, index: position, steps, to, port, allowedHosts, open, noService, noSetup };
+  return { operation, catalog, home, provider, scope, source, manifest, entryPoint, namespace, slug, displayName, cwd, revision, project, profile, framework, language, runtime, stylingModes, limit, confidenceMargin, out, dryRun, apply, json, target, baseline, resume, mcp, path, tags, mergeTags, into, sourceNames, from: from as '21st' | undefined, demo, sourceType: sourceType as SourceType | undefined, sourceUrl, license, author, id, title, family, create, index: position, steps, to, port, allowedHosts, open, noService, noSetup };
 }
 
 function parseSteps(operation: CliOperation, value: string): number {
@@ -896,6 +926,7 @@ function importedData(imported: Awaited<ReturnType<typeof importSource>>) {
     manifest: imported.manifest,
     envelope: imported.envelope,
     integrity: imported.integrity,
+    ...(imported.tagRedirects ? { tagRedirects: imported.tagRedirects } : {}),
   };
 }
 
@@ -1039,7 +1070,19 @@ function writeIssues(issues: SummaryIssue[] | undefined): void {
   }
 }
 
-function humanSummary(operation: string, envelope: ReturnType<typeof success> | ReturnType<typeof failure>): void {
+function shellQuote(value: string): string {
+  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/** The commands a tag preview or an applied change suggests next. They name the same catalog this run used. */
+function nextTagCommands(argv: string[], catalog: string | undefined): { apply: string; undo: string } {
+  return {
+    apply: ['blockbase', ...argv.filter((argument) => argument !== '--dry-run').map(shellQuote), '--apply'].join(' '),
+    undo: `blockbase history undo${catalog === undefined ? '' : ` --catalog ${shellQuote(catalog)}`}`,
+  };
+}
+
+function humanSummary(operation: string, envelope: ReturnType<typeof success> | ReturnType<typeof failure>, next: { apply: string; undo: string }): void {
   if (envelope.ok) {
     if (operation === 'catalog.locate') process.stdout.write(`Catalog: ${String((envelope.data as { path?: string }).path ?? 'unknown')}\n`);
     else if (operation.startsWith('agent.')) {
@@ -1110,9 +1153,14 @@ function humanSummary(operation: string, envelope: ReturnType<typeof success> | 
       const data = envelope.data as { path?: string; revisionId?: string; valid?: boolean; reviewRequired?: boolean; themePath?: string };
       process.stdout.write(`Theme ${operation.slice('theme.'.length)}: ${data.revisionId ?? data.path ?? (data.valid === false ? 'invalid' : 'ok')}\n`);
     }
+    else if (['tag.merge', 'tag.rename', 'tag.delete', 'tag.audit', 'tag.aliases', 'tag.forget'].includes(operation)) {
+      process.stdout.write(tagSummary(operation as OperationName, envelope.data, envelope.warnings, next));
+      for (const warning of envelope.warnings) writeDiagnostic(`Warning [${warning.code}]: ${warning.message}`);
+    }
     else if (operation.startsWith('inbox.') || operation.startsWith('tag.') || operation.startsWith('collection.') || operation.startsWith('family.') || operation.startsWith('history.')) {
       const data = envelope.data as { id?: string; inboxId?: string; componentId?: string; created?: boolean };
       process.stdout.write(`${operation}: ${data.inboxId ?? data.id ?? data.componentId ?? (data.created ? 'created' : 'ok')}\n`);
+      for (const warning of envelope.warnings) writeDiagnostic(`Warning [${warning.code}]: ${warning.message}`);
     }
     else {
       const data = envelope.data as { status?: string; counts?: { entries?: number; uniquePaths?: number }; diagnostics?: unknown[] };
@@ -1221,7 +1269,7 @@ export async function run(argv: string[] = process.argv.slice(2)): Promise<numbe
       ? { mode: 'remote', client: (remoteClient = createRemoteCatalogClient({ url: remoteConfig.url, token: remoteConfig.token })), source: createRemoteCatalogSource(remoteClient) }
       : { mode: 'local' };
     const result = parsed.operation === 'import'
-      ? { exitCode: EXIT_CODES.ok, envelope: success(parsed.operation as OperationName, await runImport(parsed)) }
+      ? await (async () => { const data = await runImport(parsed); return { exitCode: EXIT_CODES.ok, envelope: success(parsed.operation as OperationName, data, redirectWarnings(data.tagRedirects)) }; })()
       : parsed.operation === 'project.inspect'
       ? { exitCode: EXIT_CODES.ok, envelope: success(parsed.operation as OperationName, await runProjectInspect(parsed)) }
       : parsed.operation === 'search'
@@ -1263,6 +1311,10 @@ export async function run(argv: string[] = process.argv.slice(2)): Promise<numbe
             slug: parsed.slug,
             displayName: parsed.displayName,
             tag: parsed.operation === 'tag.add' || parsed.operation === 'tag.remove' ? parsed.tags[0] : undefined,
+            mergeTags: parsed.mergeTags,
+            into: parsed.into,
+            sourceNames: parsed.sourceNames,
+            apply: parsed.apply,
             from: parsed.operation === 'inbox.add' ? parsed.from : undefined,
             extras: parsed.operation === 'inbox.import' ? importExtrasFor(parsed) : undefined,
             id: parsed.id,
@@ -1290,11 +1342,12 @@ export async function run(argv: string[] = process.argv.slice(2)): Promise<numbe
                 : parsed.operation === 'agent.remove'
                   ? runAgentProviderRemove({ home: parsed.home, provider: parsed.provider, scope: parsed.scope, project: parsed.project })
                   : await runValidation(parsed.operation as 'catalog.validate' | 'doctor', resolutionOptions(parsed.catalog));
+    const next = nextTagCommands(argv, parsed.catalog);
     if (parsed.json) {
       writeJson(result.envelope);
-      if (!result.envelope.ok) humanSummary(parsed.operation, result.envelope);
+      if (!result.envelope.ok) humanSummary(parsed.operation, result.envelope, next);
       else for (const warning of result.envelope.warnings) writeDiagnostic(`Warning [${warning.code}]: ${warning.message}`);
-    } else humanSummary(parsed.operation, result.envelope);
+    } else humanSummary(parsed.operation, result.envelope, next);
     return result.exitCode;
   } catch (error) {
     if (error instanceof CliFailure) {
@@ -1324,6 +1377,12 @@ export async function run(argv: string[] = process.argv.slice(2)): Promise<numbe
       if (parsed.json) writeJson(envelope);
       writeDiagnostic(`Error [${envelope.error.code}]: ${envelope.error.message}`);
       return invalid;
+    }
+    if (error instanceof OrganizeError) {
+      const envelope = failure(parsed.operation as OperationName, error.code, error.message, error.details);
+      if (parsed.json) writeJson(envelope);
+      writeDiagnostic(`Error [${envelope.error.code}]: ${envelope.error.message}`);
+      return libraryExitCode(error.code);
     }
     if (error instanceof ProjectInspectionError) {
       const invalid = error.code === 'PROJECT_NOT_FOUND' ? EXIT_CODES.notFound : error.code === 'PROJECT_UNSUPPORTED_FRAMEWORK' ? EXIT_CODES.unsupported : error.code === 'PROJECT_CONFLICT' ? EXIT_CODES.conflict : EXIT_CODES.invalidInput;

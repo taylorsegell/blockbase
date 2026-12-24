@@ -35,6 +35,9 @@ const legacySectionByBucket = new Map([
   ['creation', 'ai-screens'],
 ]);
 
+/** Tags that decide where the catalog page places an AI chat block: `jarvis`, and `eagle-eye` with `avatar`. */
+export const AI_PLACEMENT_TAGS: readonly string[] = ['jarvis', 'eagle-eye', 'avatar'];
+
 export function aiChatSection(entry: { slug: string; bucket: string | null; tags: readonly string[] }): string {
   if (entry.tags.includes('jarvis')) return 'jarvis';
   return sectionBySlug.get(entry.slug) ?? legacySectionByBucket.get(entry.bucket ?? '') ?? 'ai-parts';

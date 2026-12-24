@@ -2,7 +2,7 @@
 name: blockbase
 description: Use when the user asks to save a UI component to Blockbase, park a paste, find a Blockbase component, adapt a saved block to a project, organize or audit the catalog, or set Blockbase up. Routes the request to the matching Blockbase skill and covers setup.
 metadata:
-  version: 0.3.2
+  version: 0.4.0
 ---
 
 # Blockbase
@@ -14,7 +14,7 @@ Blockbase is a local catalog of UI components. Choose the matching skill below a
 - Import a local file, folder, or pasted code now: `blockbase:blockbase-capture`.
 - Park a paste or path for later, or list, show, import, or discard a parked item: `blockbase:blockbase-inbox`.
 - Find a catalog component and adapt it into a project: `blockbase:blockbase-find-and-fit`.
-- Tags, collections, families, categories, undo, history, or a legacy catalog migration: `blockbase:blockbase-organize`.
+- Tags, including tidying or merging duplicate tags, collections, families, categories, undo, history, or a legacy catalog migration: `blockbase:blockbase-organize`.
 - Catalog health, remote assets, dependencies, or a leftover demo: `blockbase:blockbase-audit`.
 
 ## Tools and CLI
@@ -28,7 +28,7 @@ Every write goes through the `blockbase` CLI in the terminal. Always pass `--jso
 Check with `command -v blockbase`. If it is missing:
 
 1. Check `node --version`. Blockbase needs Node.js 24 or newer. If Node is older or absent, tell the user and stop.
-2. Offer `npm install -g @blockbase/cli@0.3.2`. Run it only after the user agrees.
+2. Offer `npm install -g @blockbase/cli@0.4.0`. Run it only after the user agrees.
 
 Run the CLI on the same machine as the MCP server. If the terminal runs in a container or on a remote host, the two see different catalogs. Tell the user instead of creating a second catalog.
 

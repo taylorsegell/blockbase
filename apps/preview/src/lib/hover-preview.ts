@@ -89,6 +89,36 @@ export function previewGeometry(width: number, height: number): PreviewGeometry 
   };
 }
 
+/** A rectangle in the iframe's own CSS pixels. */
+export type ContentBox = { x: number; y: number; width: number; height: number };
+export type ContentFit = { scale: number; x: number; y: number };
+
+/** Room left around fitted content, as a share of its size. */
+const FIT_PADDING = 0.08;
+/** A block this much of the frame's width or height already fills it, and stays as it is. */
+const FILLED_SHARE = 0.6;
+
+/**
+ * Scale and offset that center `box` in the layer `geometry` fills, never above natural size and
+ * never showing past the iframe's edges. Null when the full-width view already serves the block.
+ */
+export function contentFit(geometry: PreviewGeometry, box: ContentBox | null): ContentFit | null {
+  if (!box || !(box.width > 0) || !(box.height > 0)) return null;
+  if (box.width >= geometry.width * FILLED_SHARE || box.height >= geometry.height * FILLED_SHARE) return null;
+  const layerWidth = geometry.width * geometry.scale;
+  const layerHeight = geometry.height * geometry.scale;
+  const room = 1 + FIT_PADDING;
+  const scale = Math.min(1, layerWidth / (box.width * room), layerHeight / (box.height * room));
+  if (scale <= geometry.scale) return null;
+  const offset = (layer: number, frame: number, center: number) =>
+    Math.min(0, Math.max(layer - frame * scale, layer / 2 - center * scale));
+  return {
+    scale,
+    x: offset(layerWidth, geometry.width, box.x + box.width / 2),
+    y: offset(layerHeight, geometry.height, box.y + box.height / 2),
+  };
+}
+
 export function thumbSrc(loc: { pathname: string }, id: string): string {
   return frameSrc(loc, id, THUMB_MODE);
 }

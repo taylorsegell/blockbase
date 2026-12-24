@@ -2,7 +2,7 @@
 name: blockbase-audit
 description: This skill should be used when the user asks to "audit Blockbase", "run doctor", "check catalog health", "validate the catalog", "find remote assets", "show unresolved dependencies", or "find a leftover demo".
 metadata:
-  version: 0.3.2
+  version: 0.4.0
 ---
 
 # Blockbase audit

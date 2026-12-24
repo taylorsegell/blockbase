@@ -1,13 +1,11 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { CONTRACT_VERSION, stableStringify } from '@blockbase/contracts';
 import type { CollectionProjection } from '../projections/types.js';
+import { MetadataConflictError, acquireFolderLock } from '../store/file-lock.js';
 import type { CatalogMetadata, MetadataUpdate } from './types.js';
 
-export class MetadataConflictError extends Error {
-  readonly code = 'METADATA_CONFLICT';
-  constructor(message: string, readonly details: { expectedVersion: number; actualVersion: number }) { super(message); }
-}
+export { MetadataConflictError };
 
 export function metadataPathFor(catalogRoot: string): string { return join(resolve(catalogRoot), 'metadata.json'); }
 
@@ -23,11 +21,12 @@ export function initialCatalogMetadata(tagsBySlug: Record<string, string[]>, col
   return { schemaVersion: CONTRACT_VERSION, metadataVersion: 0, tagsBySlug: Object.fromEntries(Object.entries(tagsBySlug).map(([slug, tags]) => [slug, normalizeTags(tags)])), collections: normalizeCollections(collections, knownSlugs) };
 }
 
-export async function readCatalogMetadata(catalogRoot: string, fallback: CatalogMetadata): Promise<CatalogMetadata> {
+/** Collections keep only slugs in `knownSlugs`, which defaults to the slugs `fallback` has tags for. */
+export async function readCatalogMetadata(catalogRoot: string, fallback: CatalogMetadata, knownSlugs = new Set(Object.keys(fallback.tagsBySlug))): Promise<CatalogMetadata> {
   try {
     const value = JSON.parse(await readFile(metadataPathFor(catalogRoot), 'utf8')) as Partial<CatalogMetadata>;
     if (value.schemaVersion !== CONTRACT_VERSION || !Number.isInteger(value.metadataVersion) || !value.tagsBySlug || !Array.isArray(value.collections)) throw new Error('Metadata file has an invalid shape.');
-    return { schemaVersion: CONTRACT_VERSION, metadataVersion: value.metadataVersion as number, tagsBySlug: Object.fromEntries(Object.entries(value.tagsBySlug).map(([slug, tags]) => [slug, Array.isArray(tags) ? normalizeTags(tags) : []])), collections: normalizeCollections(value.collections, new Set(Object.keys(fallback.tagsBySlug))) };
+    return { schemaVersion: CONTRACT_VERSION, metadataVersion: value.metadataVersion as number, tagsBySlug: Object.fromEntries(Object.entries(value.tagsBySlug).map(([slug, tags]) => [slug, Array.isArray(tags) ? normalizeTags(tags) : []])), collections: normalizeCollections(value.collections, knownSlugs) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fallback;
     throw error;
@@ -42,29 +41,27 @@ async function persist(catalogRoot: string, value: CatalogMetadata): Promise<voi
   await rename(temporary, path);
 }
 
-async function withMetadataLock<T>(catalogRoot: string, operation: () => Promise<T>): Promise<T> {
-  const lockPath = `${metadataPathFor(catalogRoot)}.lock`;
-  await mkdir(dirname(lockPath), { recursive: true });
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    try {
-      await mkdir(lockPath);
-      try { return await operation(); } finally { await rm(lockPath, { recursive: true, force: true }); }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 5));
-    }
-  }
-  throw new MetadataConflictError('Catalog metadata is busy; retry the update.', { expectedVersion: -1, actualVersion: -1 });
+/** Takes the `metadata.json` lock; the caller must call the returned function to release it. */
+export function acquireMetadataLock(catalogRoot: string): Promise<() => Promise<void>> {
+  return acquireFolderLock(metadataPathFor(catalogRoot), 'Catalog metadata is busy; retry the update.');
+}
+
+/** The body of `updateCatalogMetadata`, for a caller that already holds the metadata lock. */
+export async function updateLockedCatalogMetadata(catalogRoot: string, current: CatalogMetadata, update: MetadataUpdate, knownSlugs: Set<string>): Promise<CatalogMetadata> {
+  const latest = await readCatalogMetadata(catalogRoot, current, new Set([...Object.keys(current.tagsBySlug), ...knownSlugs]));
+  if (update.expectedVersion !== undefined && update.expectedVersion !== latest.metadataVersion) throw new MetadataConflictError('Catalog metadata changed since it was read.', { expectedVersion: update.expectedVersion, actualVersion: latest.metadataVersion });
+  const next: CatalogMetadata = { schemaVersion: CONTRACT_VERSION, metadataVersion: latest.metadataVersion + 1, tagsBySlug: update.tagsBySlug ? Object.fromEntries(Object.entries(update.tagsBySlug).map(([slug, tags]) => [slug, normalizeTags(tags)])) : latest.tagsBySlug, collections: update.collections ? normalizeCollections(update.collections, knownSlugs) : latest.collections };
+  await persist(catalogRoot, next);
+  return next;
 }
 
 export async function updateCatalogMetadata(catalogRoot: string, current: CatalogMetadata, update: MetadataUpdate, knownSlugs: Set<string>): Promise<CatalogMetadata> {
-  return withMetadataLock(catalogRoot, async () => {
-    const latest = await readCatalogMetadata(catalogRoot, current);
-    if (update.expectedVersion !== undefined && update.expectedVersion !== latest.metadataVersion) throw new MetadataConflictError('Catalog metadata changed since it was read.', { expectedVersion: update.expectedVersion, actualVersion: latest.metadataVersion });
-    const next: CatalogMetadata = { schemaVersion: CONTRACT_VERSION, metadataVersion: latest.metadataVersion + 1, tagsBySlug: update.tagsBySlug ? Object.fromEntries(Object.entries(update.tagsBySlug).map(([slug, tags]) => [slug, normalizeTags(tags)])) : latest.tagsBySlug, collections: update.collections ? normalizeCollections(update.collections, knownSlugs) : latest.collections };
-    await persist(catalogRoot, next);
-    return next;
-  });
+  const release = await acquireMetadataLock(catalogRoot);
+  try {
+    return await updateLockedCatalogMetadata(catalogRoot, current, update, knownSlugs);
+  } finally {
+    await release();
+  }
 }
 
 export async function exportCatalogMetadata(catalogRoot: string, fallback: CatalogMetadata): Promise<{ path: string; metadata: CatalogMetadata; hash: string }> {

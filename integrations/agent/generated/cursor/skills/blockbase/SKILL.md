@@ -2,7 +2,7 @@
 name: blockbase
 description: This skill should be used when the user asks to "import this component into Blockbase", "park this paste", "find a Blockbase component", "adapt this block to my project", "organize the catalog", "audit Blockbase", or "link the Blockbase agent". It routes that request to the matching focused Blockbase skill and the blockbase CLI.
 metadata:
-  version: 0.3.2
+  version: 0.4.0
 ---
 
 # Blockbase
@@ -20,7 +20,7 @@ If delegation is unavailable, run the focused skill directly. Never delegate fro
 - Import a local file, folder, or pasted code now: use `blockbase-capture`.
 - Park a paste or path for a later import, or list, show, import, or discard a parked item: use `blockbase-inbox`.
 - Find a catalog component and adapt it into a destination project: use `blockbase-find-and-fit`.
-- Tags, collections, families, categories, or a legacy catalog migration: use `blockbase-organize`.
+- Tags, including tidying or merging duplicate tags, collections, families, categories, or a legacy catalog migration: use `blockbase-organize`.
 - Audit quality, catalog health, remote assets, dependencies, or a leftover demo: use `blockbase-audit`.
 - Undo or roll back a catalog change, or see what changed: use `blockbase-organize`.
 - Check the local installation: run `blockbase agent check --provider <host> --scope <scope> [--project <dir>] --json`. If `checks.catalog` is `missing` or `checks.ui` is `absent`, show `blockbase setup --json`, say it installs a user login service that serves the catalog page, and run it after the user confirms.

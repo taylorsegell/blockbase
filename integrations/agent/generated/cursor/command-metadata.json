@@ -161,6 +161,42 @@
     "argumentHint": "[--catalog <path>] [--json]",
     "json": true
   },
+  "tag merge <tag...>": {
+    "operation": "tag.merge",
+    "description": "Merges tags into one across the catalog and remembers the old wordings. Previews unless --apply is given.",
+    "argumentHint": "--into <tag> [--create] [--source-names] [--dry-run | --apply] [--catalog <path>] [--json]",
+    "json": true
+  },
+  "tag rename <tag>": {
+    "operation": "tag.rename",
+    "description": "Renames a tag on every block and remembers the old wording. Previews unless --apply is given.",
+    "argumentHint": "--into <tag> [--dry-run | --apply] [--catalog <path>] [--json]",
+    "json": true
+  },
+  "tag delete <tag>": {
+    "operation": "tag.delete",
+    "description": "Removes a tag from every block. Previews unless --apply is given.",
+    "argumentHint": "[--dry-run | --apply] [--catalog <path>] [--json]",
+    "json": true
+  },
+  "tag audit": {
+    "operation": "tag.audit",
+    "description": "Lists likely duplicate tags, category echoes and single-use tags without changing anything.",
+    "argumentHint": "[--catalog <path>] [--json]",
+    "json": true
+  },
+  "tag aliases": {
+    "operation": "tag.aliases",
+    "description": "Lists the old tag wordings that redirect to a kept tag.",
+    "argumentHint": "[--catalog <path>] [--json]",
+    "json": true
+  },
+  "tag forget <old>": {
+    "operation": "tag.forget",
+    "description": "Stops one old tag wording from redirecting. Blocks keep their tags.",
+    "argumentHint": "[--catalog <path>] [--json]",
+    "json": true
+  },
   "collection create": {
     "operation": "collection.create",
     "description": "Creates a catalog collection.",

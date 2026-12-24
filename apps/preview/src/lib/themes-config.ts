@@ -9,10 +9,10 @@ export interface ThemeConfig {
 
 export const themes: ThemeConfig[] = [
   {
-    name: 'blocks',
-    title: 'Blocks',
-    primaryLight: '#ea580c',
-    primaryDark: '#f97316',
+    name: 'arkitect',
+    title: 'Arkitect',
+    primaryLight: '#ec5c13',
+    primaryDark: '#ec5c13',
   },
   {
     name: 'modern-minimal',
@@ -50,29 +50,27 @@ export const themes: ThemeConfig[] = [
     primaryLight: 'oklch(0.67 0.29 341.41)',
     primaryDark: 'oklch(0.67 0.29 341.41)',
   },
-  {
-    name: 'arkitect',
-    title: 'Arkitect',
-    primaryLight: 'oklch(0.60 0.19 42)',
-    primaryDark: 'oklch(0.70 0.20 45)',
-  },
 ];
 
-export const DEFAULT_THEME = 'blocks-dark';
+export const DEFAULT_COLOR_THEME = 'arkitect';
+export const DEFAULT_THEME = `${DEFAULT_COLOR_THEME}-dark`;
 export const THEME_STORAGE_KEY = 'blocks-preview-theme';
 
+/** Unknown names (including the retired `blocks` theme) resolve to the default theme. */
 export function parseTheme(theme: string | undefined): {
   colorTheme: string;
   mode: ThemeMode;
 } {
-  if (!theme) return { colorTheme: 'blocks', mode: 'dark' };
-  if (theme.endsWith('-dark')) {
-    return { colorTheme: theme.slice(0, -5), mode: 'dark' };
-  }
-  if (theme.endsWith('-light')) {
-    return { colorTheme: theme.slice(0, -6), mode: 'light' };
-  }
-  return { colorTheme: 'blocks', mode: 'dark' };
+  const match = theme?.match(/^(.+)-(light|dark)$/);
+  if (!match) return { colorTheme: DEFAULT_COLOR_THEME, mode: 'dark' };
+  const known = themes.some((entry) => entry.name === match[1]);
+  return { colorTheme: known ? match[1] : DEFAULT_COLOR_THEME, mode: match[2] as ThemeMode };
+}
+
+/** A stored or passed theme string, rewritten to one this build still ships. */
+export function normalizeTheme(theme: string | undefined): string {
+  const { colorTheme, mode } = parseTheme(theme);
+  return `${colorTheme}-${mode}`;
 }
 
 export function applyThemeToDocument(theme: string) {

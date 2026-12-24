@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark" data-theme="blocks-dark">
+<html lang="en" class="dark" data-theme="arkitect-dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,7 +8,7 @@
     <script>
       (function () {
         try {
-          var q = new URLSearchParams(location.search), m = q.get('theme'), theme = q.get('embedded') === '1' ? (m === 'light' || m === 'dark' ? 'blocks-' + m : 'blocks-dark') : localStorage.getItem('blocks-preview-theme') || 'blocks-dark';
+          var q = new URLSearchParams(location.search), m = q.get('theme'), theme = q.get('embedded') === '1' ? (m === 'light' || m === 'dark' ? 'arkitect-' + m : 'arkitect-dark') : (localStorage.getItem('blocks-preview-theme') || 'arkitect-dark').replace(/^blocks-/, 'arkitect-');
           document.documentElement.setAttribute('data-theme', theme);
           document.documentElement.classList.toggle('dark', /-dark$/.test(theme));
         } catch (e) {}

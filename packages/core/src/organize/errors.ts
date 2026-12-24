@@ -8,6 +8,10 @@ export const ORGANIZE_ERROR_CODES = {
   reservedCollection: 'ORGANIZE_RESERVED_COLLECTION',
   duplicateCollection: 'ORGANIZE_DUPLICATE_COLLECTION',
   invalidArgument: 'ORGANIZE_INVALID_ARGUMENT',
+  tagNotFound: 'ORGANIZE_TAG_NOT_FOUND',
+  tagConflict: 'ORGANIZE_TAG_CONFLICT',
+  tagChangeFailed: 'ORGANIZE_TAG_CHANGE_FAILED',
+  invalidTagRules: 'ORGANIZE_INVALID_TAG_RULES',
 } as const;
 
 export type OrganizeErrorCode = (typeof ORGANIZE_ERROR_CODES)[keyof typeof ORGANIZE_ERROR_CODES];

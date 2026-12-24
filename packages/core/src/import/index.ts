@@ -5,3 +5,4 @@ export * from './service.js';
 export * from './twentyfirst.js';
 export * from './paste.js';
 export * from './extras.js';
+export * from './edit.js';

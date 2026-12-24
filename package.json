@@ -11,6 +11,7 @@
     "regression:matrix": "pnpm --filter @blockbase/cli build && node integrations/release-matrix.mjs",
     "drift:check": "pnpm --filter @blockbase/cli build && node integrations/agent/generate.mjs --check && node --test packages/core/test/projections.test.mjs packages/core/test/themes.test.mjs",
     "test": "pnpm --filter @blockbase/contracts test && pnpm --filter @blockbase/core test && pnpm --filter @blockbase/mcp test && pnpm --filter @blockbase/preview test && pnpm --filter @blockbase/cli test && pnpm run agent-portability && pnpm run test:scripts",
+    "test:browser": "pnpm --filter @blockbase/preview build && node --test apps/preview/test/browser/*.test.mjs",
     "test:scripts": "node --test scripts/*.test.mjs",
     "container:smoke": "node scripts/container-smoke.mjs",
     "typecheck": "pnpm --filter @blockbase/contracts typecheck && pnpm --filter @blockbase/core typecheck && pnpm --filter @blockbase/mcp typecheck && pnpm --filter @blockbase/preview typecheck && pnpm --filter @blockbase/cli typecheck && tsc -p tsconfig.consumer.json --noEmit",

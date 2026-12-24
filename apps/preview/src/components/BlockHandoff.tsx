@@ -47,13 +47,14 @@ export function copyHandoff(text: string, hostComponentId?: string): Promise<boo
   return writeClipboard(text);
 }
 
-function CopyButton({
+export function CopyButton({
   label,
   copiedLabel,
   text,
   compact,
   icon,
   hostComponentId,
+  className,
 }: {
   label: string;
   copiedLabel: string;
@@ -62,6 +63,8 @@ function CopyButton({
   icon: 'id' | 'prompt';
   /** When set, ask the hosting editor to copy the handoff first; fall back to the clipboard. */
   hostComponentId?: string;
+  /** Replaces the default look. */
+  className?: string;
 }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const copied = status === 'copied';
@@ -85,7 +88,7 @@ function CopyButton({
         }}
         aria-label={label}
         title={shownLabel}
-        className={[
+        className={className ?? [
           'inline-flex shrink-0 items-center justify-center rounded-md border transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
           compact ? 'size-7 text-muted-foreground hover:bg-accent' : 'h-8 gap-1.5 whitespace-nowrap px-2.5 text-xs font-medium hover:bg-foreground/10',
           !compact && (icon === 'id' ? 'text-muted-foreground' : 'bg-foreground/5 text-foreground'),

@@ -47,6 +47,12 @@ const argumentHints = {
   'tag.add': '--tag <tag> [--catalog <path>] [--json]',
   'tag.remove': '--tag <tag> [--catalog <path>] [--json]',
   'tag.list': '[--catalog <path>] [--json]',
+  'tag.merge': '--into <tag> [--create] [--source-names] [--dry-run | --apply] [--catalog <path>] [--json]',
+  'tag.rename': '--into <tag> [--dry-run | --apply] [--catalog <path>] [--json]',
+  'tag.delete': '[--dry-run | --apply] [--catalog <path>] [--json]',
+  'tag.audit': '[--catalog <path>] [--json]',
+  'tag.aliases': '[--catalog <path>] [--json]',
+  'tag.forget': '[--catalog <path>] [--json]',
   'collection.create': '--id <id> --title <title> [--catalog <path>] [--json]',
   'collection.add': '--id <id> --slug <slug> [--catalog <path>] [--json]',
   'collection.remove': '--id <id> --slug <slug> [--catalog <path>] [--json]',
@@ -182,7 +188,7 @@ async function expectedFiles() {
     const output = join('generated', descriptor.provider);
     const manifest = {
       name: 'blockbase',
-      version: '0.3.2',
+      version: '0.4.0',
       provider: descriptor.provider,
       skillRoot: descriptor.skillRoot,
       executable: descriptor.executable,

@@ -1,2 +1,2 @@
 export * from './types.js';
-export * from './service.js';
+export { MetadataConflictError, exportCatalogMetadata, initialCatalogMetadata, metadataPathFor, readCatalogMetadata, updateCatalogMetadata } from './service.js';

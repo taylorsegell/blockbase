@@ -6,7 +6,7 @@
 @import "./neo-brutalism.css";
 @import "./vercel.css";
 
-[data-theme]:not([data-theme^="blocks"]) {
+[data-theme]:not([data-theme^="arkitect"]) {
   --brand: var(--primary);
 }
 

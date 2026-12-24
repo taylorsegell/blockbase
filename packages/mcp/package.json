@@ -1,6 +1,6 @@
 {
   "name": "@blockbase/mcp",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Blockbase MCP server exposing the component catalog to agents.",
   "license": "MIT",
   "type": "module",

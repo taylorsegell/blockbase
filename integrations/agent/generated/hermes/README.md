@@ -14,7 +14,7 @@ You need Node.js 24 or newer with npm, on macOS or Linux.
 
 ```sh
 hermes plugins install taylorsegell/blockbase/integrations/agent/generated/hermes --enable
-npm install -g @blockbase/cli@0.3.2
+npm install -g @blockbase/cli@0.4.0
 blockbase setup
 ```
 
@@ -49,7 +49,7 @@ The skills tell Hermes to show you the proposed files, and wait for your approva
 
 ## What to know before installing
 
-- **Downloads.** Hermes starts the MCP server with `npx`, which downloads `@blockbase/mcp@0.3.2` and its dependencies from npm on first use. The CLI is a separate npm install that you approve. Both versions are pinned, but npm resolves some of their dependencies at install time.
+- **Downloads.** Hermes starts the MCP server with `npx`, which downloads `@blockbase/mcp@0.4.0` and its dependencies from npm on first use. The CLI is a separate npm install that you approve. Both versions are pinned, but npm resolves some of their dependencies at install time.
 - **Background process.** `blockbase setup` installs a user login service (launchd on macOS, systemd on Linux) bound to `127.0.0.1`. It is optional.
 - **Desktop page.** It embeds `http://127.0.0.1:47821` in a frame that can't reach the Hermes app, open pop-ups, or navigate the window. Your saved components run inside that frame, as they do in your browser.
 - **Files.** Blockbase reads the components and projects you point it at. It writes to `~/.blocks`, or to `BLOCKBASE_HOME` if you set it, and to a project only when an adaptation is applied. `prepare_adaptation` can also write a staged copy to a folder outside the project.
