@@ -206,28 +206,6 @@ html.dark:not([data-theme]) {
   max-width: none;
 }
 
-.catalog-home-total {
-  font-family: var(--font-sans);
-  font-size: 6rem;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  line-height: 0.85;
-}
-
-.catalog-home-unit {
-  margin-bottom: 0.45rem;
-  font-size: 1.625rem;
-  font-weight: 500;
-  line-height: 1;
-}
-
-.collections-home-create {
-  max-width: 40rem;
-  margin-top: 2rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border);
-}
-
 .collection-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -510,105 +488,6 @@ li[data-editable] .tag-row-detail {
   grid-column: 1 / -1;
 }
 
-.bucket-jump {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 1.5rem;
-}
-
-.bucket-jump-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  height: 32px;
-  padding: 0 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 0.8125rem;
-  background: transparent;
-  font-weight: 600;
-  color: var(--foreground);
-  cursor: pointer;
-  transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.bucket-jump-link:hover {
-  background: var(--muted);
-}
-
-/* Selected state uses ink and muted wash, never --accent: several playground
-   themes redefine --accent as orange, which would sink the orange count. */
-.bucket-jump-link[aria-pressed='true'] {
-  border-color: var(--foreground);
-  background: var(--muted);
-}
-
-.bucket-jump-link[aria-pressed='true'] .bucket-jump-count {
-  color: var(--foreground);
-}
-
-@media (hover: none) {
-  .bucket-jump-link {
-    height: 44px;
-    padding: 0 1rem;
-  }
-}
-
-.bucket-jump-link:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 1px var(--ring);
-}
-
-.bucket-jump-count {
-  font-weight: 500;
-  color: var(--muted-foreground);
-}
-
-/* A bucket is a chapter: generous space above, heading tight to its cards. */
-.bucket-section {
-  margin-top: 4rem;
-  scroll-margin-top: 0;
-}
-
-.bucket-section:first-of-type {
-  margin-top: 3rem;
-}
-
-.bucket-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 1rem;
-  row-gap: 0.25rem;
-  padding: 1rem 0 0.875rem;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid transparent;
-  background: var(--background);
-}
-
-.bucket-title {
-  font-size: 2rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  color: var(--foreground);
-}
-
-.bucket-meta {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--muted-foreground);
-}
-
-.bucket-count {
-  font-weight: 700;
-  color: var(--brand-ink);
-}
-
 /* Home grid, adapted from cmp_local_interactive-values-grid. Cells share
    borders through a 1px negative margin so a short last row stays outlined. */
 .hairline-grid {
@@ -808,10 +687,6 @@ li[data-editable] .tag-row-detail {
   .hairline-tile:hover .hairline-meta {
     translate: none;
   }
-}
-
-.kit-mast-total {
-  color: var(--brand);
 }
 
 .collection-grid {

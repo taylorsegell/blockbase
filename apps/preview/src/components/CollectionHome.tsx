@@ -15,7 +15,6 @@ import { tagLabels } from '../lib/brand-label';
 import { ArkitectScope } from './arkitect-scope';
 import './arkitect-home.css';
 import { useTheme } from './theme-provider';
-import { arkitectMode } from '../lib/arkitect-mode';
 
 type CollectionHomeProps = {
   collection: Collection;
@@ -62,7 +61,6 @@ export function CollectionHome({
 }: CollectionHomeProps) {
   const isFavorites = collection.id === 'favorites';
   const { mode } = useTheme();
-  const ark = arkitectMode();
   const hasBlocks = blocks.length > 0;
   const [cardSize, setCardSize] = useState(() => {
     const saved = window.sessionStorage.getItem(FAVORITES_CARD_SIZE_KEY);
@@ -86,21 +84,12 @@ export function CollectionHome({
   }, [cardSize, hasBlocks, isFavorites]);
 
   const page = (
-    <div className={`catalog-home ${ark ? 'ark-page' : 'min-h-full bg-background px-4 pb-16 pt-6 sm:px-10'}${isFavorites ? ' favorites-layout' : ''}`}>
+    <div className={`catalog-home ark-page${isFavorites ? ' favorites-layout' : ''}`}>
       {tabs ? <div className="mb-8">{tabs}</div> : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {ark ? (
-          <h1 className="ark-mast min-w-0">
-            {collection.title} <span className="tabular-nums" aria-label={`${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'}`}>{blocks.length}</span>
-          </h1>
-        ) : (
-          <>
-            <h1 className="min-w-0 break-words text-3xl font-semibold tracking-tight">{collection.title}</h1>
-            <p className="text-sm tabular-nums text-muted-foreground">
-              {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'}
-            </p>
-          </>
-        )}
+        <h1 className="ark-mast min-w-0">
+          {collection.title} <span className="tabular-nums" aria-label={`${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'}`}>{blocks.length}</span>
+        </h1>
         {isFavorites ? (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
             {hasBlocks ? (
@@ -150,7 +139,7 @@ export function CollectionHome({
         <HairlineGrid
           ref={isFavorites ? gridRef : undefined}
           className={`collection-grid${isFavorites ? ` favorites-grid favorites-grid-${cardSize.toLowerCase()}` : ''}`}
-          showPreviewStage={ark || (isFavorites && cardSize === 'Large')}
+          showPreviewStage
           tiles={blocks.map((block, index) => ({
             key: block.componentId,
             previewId: block.componentId,
@@ -215,5 +204,5 @@ export function CollectionHome({
     </div>
   );
 
-  return ark ? <ArkitectScope theme={mode}>{page}</ArkitectScope> : page;
+  return <ArkitectScope theme={mode}>{page}</ArkitectScope>;
 }

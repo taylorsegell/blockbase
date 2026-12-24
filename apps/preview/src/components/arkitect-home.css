@@ -14,8 +14,6 @@
   }
 
   h1 span { color: var(--text-3); font-weight: 400; }
-  a { display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--text-2); }
-  a:hover { color: var(--accent-text); }
 
   h2 {
     display: flex;

@@ -5,7 +5,6 @@ import { ArkitectButton } from './arkitect-ui/primitives/button';
 import { ArkitectInput } from './arkitect-ui/primitives/input';
 import { categoryLabel } from './category-mark';
 import { useTheme } from './theme-provider';
-import { arkitectMode } from '../lib/arkitect-mode';
 import { filterTags, sortTags, tagHash, type TagSort, type TagSummary } from '../lib/tags';
 import './arkitect-home.css';
 
@@ -33,7 +32,6 @@ function categoryPreview(categories: string[], limit = 2) {
 
 export function TagsHome({ tags, query, sort, onQueryChange, onSortChange, suggestions, onEdit }: TagsHomeProps) {
   const { mode } = useTheme();
-  const ark = arkitectMode();
   const controls = useRef<HTMLDivElement>(null);
   const shown = sortTags(filterTags(tags, query), sort);
   const clear = () => {
@@ -42,17 +40,10 @@ export function TagsHome({ tags, query, sort, onQueryChange, onSortChange, sugge
   };
 
   const page = (
-    <div className={`catalog-home ${ark ? 'ark-page' : 'min-h-full bg-background px-4 pb-16 pt-6 sm:px-10'}`}>
-      {ark ? (
-        <h1 tabIndex={-1} className="catalog-home-mast ark-mast">
-          Tags <span className="tabular-nums">{tags.length}</span>
-        </h1>
-      ) : (
-        <h1 tabIndex={-1} className="catalog-home-mast flex items-end gap-3">
-          <span className="catalog-home-total tabular-nums text-foreground">{tags.length}</span>{' '}
-          <span className="catalog-home-unit text-muted-foreground">{tags.length === 1 ? 'tag' : 'tags'}</span>
-        </h1>
-      )}
+    <div className="catalog-home ark-page">
+      <h1 tabIndex={-1} className="catalog-home-mast ark-mast">
+        Tags <span className="tabular-nums">{tags.length}</span>
+      </h1>
 
       {tags.length === 0 ? (
         <p className="gallery-empty">No tags yet.</p>
@@ -61,25 +52,15 @@ export function TagsHome({ tags, query, sort, onQueryChange, onSortChange, sugge
           {suggestions}
           <div ref={controls} className="tag-controls">
             <div className="tag-filter">
-              {ark ? (
-                <ArkitectInput
-                  icon={<Search aria-hidden="true" />}
-                  inputSize="sm"
-                  variant="inset"
-                  aria-label="Filter tags"
-                  placeholder="Filter tags"
-                  value={query}
-                  onChange={(event) => onQueryChange(event.target.value)}
-                />
-              ) : (
-                <input
-                  aria-label="Filter tags"
-                  placeholder="Filter tags"
-                  value={query}
-                  onChange={(event) => onQueryChange(event.target.value)}
-                  className="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring"
-                />
-              )}
+              <ArkitectInput
+                icon={<Search aria-hidden="true" />}
+                inputSize="sm"
+                variant="inset"
+                aria-label="Filter tags"
+                placeholder="Filter tags"
+                value={query}
+                onChange={(event) => onQueryChange(event.target.value)}
+              />
             </div>
             <div role="group" aria-label="Sort tags" className="inline-flex gap-0.5 rounded-md border p-0.5">
               {SORTS.map(({ value, label }) => (
@@ -102,17 +83,7 @@ export function TagsHome({ tags, query, sort, onQueryChange, onSortChange, sugge
           {shown.length === 0 ? (
             <div className="gallery-empty flex flex-col items-start gap-3">
               <p className="max-w-full break-words">No tags match “{query.trim()}”.</p>
-              {ark ? (
-                <ArkitectButton size="sm" variant="outline" onClick={clear}>Clear</ArkitectButton>
-              ) : (
-                <button
-                  type="button"
-                  onClick={clear}
-                  className="inline-flex h-8 items-center rounded-md border px-3 text-xs font-medium transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                >
-                  Clear
-                </button>
-              )}
+              <ArkitectButton size="sm" variant="outline" onClick={clear}>Clear</ArkitectButton>
             </div>
           ) : (
             <ul className="tag-list">
@@ -143,5 +114,5 @@ export function TagsHome({ tags, query, sort, onQueryChange, onSortChange, sugge
     </div>
   );
 
-  return ark ? <ArkitectScope theme={mode}>{page}</ArkitectScope> : page;
+  return <ArkitectScope theme={mode}>{page}</ArkitectScope>;
 }

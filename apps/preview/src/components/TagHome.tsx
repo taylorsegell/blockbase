@@ -3,7 +3,6 @@ import { ArkitectScope } from './arkitect-scope';
 import { categoryLabel } from './category-mark';
 import { HairlineGrid } from './HairlineGrid';
 import { useTheme } from './theme-provider';
-import { arkitectMode } from '../lib/arkitect-mode';
 import { tagPreview } from '../lib/brand-label';
 import { tagKey, type TagSummary } from '../lib/tags';
 import './arkitect-home.css';
@@ -17,27 +16,19 @@ type TagHomeProps = {
 
 export function TagHome({ tag, onOpen, onEdit }: TagHomeProps) {
   const { mode } = useTheme();
-  const ark = arkitectMode();
   const { blocks, label } = tag;
   const unit = blocks.length === 1 ? 'block' : 'blocks';
   const ids = blocks.map((block) => block.componentId);
 
   const page = (
-    <div className={`catalog-home ${ark ? 'ark-page' : 'min-h-full bg-background px-4 pb-16 pt-6 sm:px-10'}`}>
+    <div className="catalog-home ark-page">
       <a href="#tags" className="gallery-back min-h-6">
         <ArrowLeft aria-hidden="true" className="size-3.5" />
         All tags
       </a>
-      {ark ? (
-        <h1 tabIndex={-1} className="catalog-home-mast ark-mast">
-          {label} <span className="tabular-nums" aria-label={`${blocks.length} ${unit}`}>{blocks.length}</span>
-        </h1>
-      ) : (
-        <div className="catalog-home-mast flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 tabIndex={-1} className="min-w-0 break-words text-3xl font-semibold tracking-tight">{label}</h1>
-          <p className="text-sm tabular-nums text-muted-foreground">{blocks.length} {unit}</p>
-        </div>
-      )}
+      <h1 tabIndex={-1} className="catalog-home-mast ark-mast">
+        {label} <span className="tabular-nums" aria-label={`${blocks.length} ${unit}`}>{blocks.length}</span>
+      </h1>
       {onEdit ? (
         <button
           type="button"
@@ -50,7 +41,7 @@ export function TagHome({ tag, onOpen, onEdit }: TagHomeProps) {
       ) : null}
       <HairlineGrid
         className="catalog-grid"
-        showPreviewStage={ark}
+        showPreviewStage
         tiles={blocks.map((block) => ({
           key: block.componentId,
           previewId: block.componentId,
@@ -65,5 +56,5 @@ export function TagHome({ tag, onOpen, onEdit }: TagHomeProps) {
     </div>
   );
 
-  return ark ? <ArkitectScope theme={mode}>{page}</ArkitectScope> : page;
+  return <ArkitectScope theme={mode}>{page}</ArkitectScope>;
 }

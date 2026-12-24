@@ -316,18 +316,16 @@ test('should still list tags on a server without the tag tools', () => onPage('#
   assert.equal(await page.getByRole('region', { name: 'Tag suggestions' }).count(), 0);
 }));
 
-for (const [name, query] of [['Arkitect', ''], ['classic', '?home=classic']]) {
-  test(`should fit a 375 px window without sideways scrolling (${name})`, () => onPage(`${query}#tags`, async (page) => {
-    await row(page, 'dark').waitFor();
-    await page.getByRole('region', { name: 'Tag suggestions' }).waitFor();
-    const overflow = () => page.evaluate(() => [...document.querySelectorAll('main, main *, dialog')].filter((node) => node.scrollWidth > node.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(node).overflowX)).map((node) => node.className));
-    assert.deepEqual(await overflow(), []);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-    await editTag(page, 'icons');
-    await press(page, 'Delete');
-    await dialog(page).getByText('This changes 2 blocks.').waitFor();
-    const box = await dialog(page).boundingBox();
-    assert.ok(box.x >= 0 && box.x + box.width <= 375, JSON.stringify(box));
-    assert.deepEqual(await overflow(), []);
-  }, { viewport: { width: 375, height: 740 } }));
-}
+test('should fit a 375 px window without sideways scrolling', () => onPage('#tags', async (page) => {
+  await row(page, 'dark').waitFor();
+  await page.getByRole('region', { name: 'Tag suggestions' }).waitFor();
+  const overflow = () => page.evaluate(() => [...document.querySelectorAll('main, main *, dialog')].filter((node) => node.scrollWidth > node.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(node).overflowX)).map((node) => node.className));
+  assert.deepEqual(await overflow(), []);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await editTag(page, 'icons');
+  await press(page, 'Delete');
+  await dialog(page).getByText('This changes 2 blocks.').waitFor();
+  const box = await dialog(page).boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 375, JSON.stringify(box));
+  assert.deepEqual(await overflow(), []);
+}, { viewport: { width: 375, height: 740 } }));

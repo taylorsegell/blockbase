@@ -79,11 +79,8 @@ export function ArkitectHome({ total, groups, bucket, onSelect, onOpenCategory }
   return (
     <ArkitectScope theme={mode}>
       <div className="catalog-home ark-home">
-        <header className="flex flex-wrap items-center justify-between gap-3">
+        <header>
           <h1>Blocks <span>{total}</span></h1>
-          <a href={`./${window.location.hash}`} target="_blank" rel="noreferrer">
-            View original <ArrowUpRight size={15} />
-          </a>
         </header>
         <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label="Show bucket">
           {[{ id: null, label: 'All', blockCount: total }, ...groups].map(({ id, label, blockCount }) => (
