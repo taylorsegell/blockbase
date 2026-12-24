@@ -1,6 +1,6 @@
 {
   "name": "@blockbase/core",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Blockbase catalog core: storage, import, search, projections and organization.",
   "license": "MIT",
   "type": "module",

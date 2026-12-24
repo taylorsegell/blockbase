@@ -188,7 +188,7 @@ async function expectedFiles() {
     const output = join('generated', descriptor.provider);
     const manifest = {
       name: 'blockbase',
-      version: '0.3.2',
+      version: '0.4.0',
       provider: descriptor.provider,
       skillRoot: descriptor.skillRoot,
       executable: descriptor.executable,

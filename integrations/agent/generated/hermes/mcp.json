@@ -4,7 +4,7 @@
     "blockbase": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--yes", "--package=@blockbase/mcp@0.3.2", "blockbase-mcp"],
+      "args": ["--yes", "--package=@blockbase/mcp@0.4.0", "blockbase-mcp"],
       "env": { "BLOCKBASE_HOME": "${BLOCKBASE_HOME}" }
     }
   }

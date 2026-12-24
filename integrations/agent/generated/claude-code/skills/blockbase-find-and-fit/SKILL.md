@@ -2,7 +2,7 @@
 name: blockbase-find-and-fit
 description: This skill should be used when the user asks to "find a component for this project", "adapt this block", "add this Blockbase component to my app", or "fit this component to the destination". It searches the catalog and prepares a destination handoff through the blockbase CLI.
 metadata:
-  version: 0.3.2
+  version: 0.4.0
 ---
 
 # Blockbase find and fit

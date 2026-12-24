@@ -1,6 +1,6 @@
 {
   "name": "blockbase",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "provider": "codex",
   "skillRoot": "skills",
   "executable": "blockbase",
@@ -13,7 +13,7 @@
     "blockbase-audit"
   ],
   "generatedFrom": "integrations/agent",
-  "sourceHash": "04c5152798183ad6848c300d98bfa00044188cfdd907176f8f5b96c319f7e452",
+  "sourceHash": "0c101aefc93c465f10bc961afde1580325fcc21f0ec3a1ba2b90dc141e321978",
   "sourceFiles": [
     "PLUGIN.md",
     "SKILL.md",

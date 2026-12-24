@@ -2,7 +2,7 @@
 name: blockbase-organize
 description: This skill should be used when the user asks to "tag this component", "remove a tag", "tidy tags", "clean up the tags", "merge tags", "rename a tag everywhere", "find duplicate tags", "create a collection", "add this to favorites", "reorder a collection", "set the family", "change the category", "list catalog organization", or "migrate the legacy catalog", "undo that change", "roll back the catalog", "restore this component", or "show catalog history".
 metadata:
-  version: 0.3.2
+  version: 0.4.0
 ---
 
 # Blockbase organize

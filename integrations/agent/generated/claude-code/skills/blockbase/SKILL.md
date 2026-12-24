@@ -2,7 +2,7 @@
 name: blockbase
 description: This skill should be used when the user asks to "import this component into Blockbase", "park this paste", "find a Blockbase component", "adapt this block to my project", "organize the catalog", "audit Blockbase", or "link the Blockbase agent". It routes that request to the matching focused Blockbase skill and the blockbase CLI.
 metadata:
-  version: 0.3.2
+  version: 0.4.0
 ---
 
 # Blockbase

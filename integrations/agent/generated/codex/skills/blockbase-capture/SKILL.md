@@ -2,7 +2,7 @@
 name: blockbase-capture
 description: Use when importing a React component, folder, or pasted code into the Blockbase catalog.
 metadata:
-  version: 0.3.2
+  version: 0.4.0
 ---
 
 # Blockbase capture

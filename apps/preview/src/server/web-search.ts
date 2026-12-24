@@ -24,7 +24,7 @@ export async function searchWeb(query: string, signal: AbortSignal) {
   const response = await fetch(url, {
     headers: {
       Accept: 'application/json',
-      'User-Agent': 'Blockbase/0.3.2 (https://github.com/taylorsegell/blockbase)',
+      'User-Agent': 'Blockbase/0.4.0 (https://github.com/taylorsegell/blockbase)',
       ...(key && { 'X-Subscription-Token': key }),
     },
     redirect: 'error',

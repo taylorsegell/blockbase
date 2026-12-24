@@ -3,7 +3,7 @@
 # Ensures the blockbase CLI is available and tells Claude when setup is pending.
 # Plain stdout is added to Claude's context. This script must never fail the session.
 
-VERSION="0.3.2"
+VERSION="0.4.0"
 SPEC="${BLOCKBASE_CLI_SPEC:-@blockbase/cli@$VERSION}"
 ROOT="${CLAUDE_PLUGIN_ROOT:-}"
 DATA="${CLAUDE_PLUGIN_DATA:-}"
