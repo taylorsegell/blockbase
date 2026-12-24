@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { readdir, readFile, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { extname, join, posix, resolve, sep } from 'node:path';
+import { extname, join, posix, relative, resolve, sep } from 'node:path';
 import * as core from '@blockbase/core';
 import type { Plugin, ViteDevServer } from 'vite';
 import { createCatalogRefresh } from './catalog-refresh.js';
@@ -80,6 +80,38 @@ async function listFiles(dir: string, prefix = ''): Promise<string[]> {
     else if (item.isFile()) out.push(rel);
   }
   return out;
+}
+
+/** The text of a component's `demo.tsx`, or null when it is missing or not a regular file. */
+async function readDemo(path: string): Promise<{ path: typeof DEMO_FILE; content: string } | null> {
+  try {
+    if (!(await lstat(path)).isFile()) return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  return { path: DEMO_FILE, content: await readFile(path, 'utf8') };
+}
+
+/** The source text of one component. `encodedId` only selects a catalog entry; no path is built from it. */
+async function componentFiles(catalogRoot: string, entries: InternalEntry[], encodedId: string) {
+  const notFound = () => new HttpError(404, 'NOT_FOUND', 'No component has this ID.');
+  let id: string;
+  try {
+    id = decodeURIComponent(encodedId);
+  } catch {
+    throw notFound();
+  }
+  const entry = entries.find(({ componentId }) => componentId === id);
+  if (!entry) throw notFound();
+  const { componentId, revisionId, entryPoint, originalDir, namespace, slug } = entry;
+  // A linked folder on the way to the sources could lead out of the catalog. A missing folder throws here.
+  const [realRoot, realOriginal] = await Promise.all([realpath(catalogRoot), realpath(originalDir)]);
+  if (realOriginal !== join(realRoot, relative(catalogRoot, originalDir))) throw notFound();
+  const paths = (await listFiles(originalDir)).sort();
+  const files = await Promise.all(paths.map(async (path) => ({ path, content: await readFile(join(originalDir, path), 'utf8') })));
+  const demo = await readDemo(join(catalogRoot, 'components', namespace, slug, DEMO_FILE));
+  return { componentId, revisionId, entryPoint, files, demo };
 }
 
 async function readBuckets(catalogRoot: string): Promise<{ bucket: Map<string, string>; entry: Map<string, string> }> {
@@ -362,6 +394,7 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
     const path = url.pathname;
     if (!path.startsWith('/api/')) return false;
     const method = req.method ?? 'GET';
+    const filesRoute = /^\/api\/components\/([^/]+)\/files$/.exec(path);
     try {
       if (method !== 'GET' && method !== 'HEAD') assertSameOriginJson(req);
       if (method === 'GET' && path === '/api/health') {
@@ -388,6 +421,8 @@ export function blockbaseCatalogPlugin(options: CatalogPluginOptions): Plugin {
         } catch {
           if (!res.destroyed) throw new HttpError(502, 'SEARCH_UNAVAILABLE', 'Web search is unavailable. Try again.');
         }
+      } else if (method === 'GET' && filesRoute) {
+        sendJson(res, 200, await componentFiles(catalogRoot, await entries(), filesRoute[1]));
       } else if (method === 'GET' && path.startsWith('/api/components/')) {
         const id = decodeURIComponent(path.slice('/api/components/'.length));
         sendJson(res, 200, await core.inspectComponent(catalogRoot, id));

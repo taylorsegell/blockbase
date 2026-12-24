@@ -28,6 +28,8 @@ import { TagDialog, type TagDialogRequest } from './components/TagDialog';
 import { TagSuggestions } from './components/TagSuggestions';
 import { TagEditor } from './components/TagEditor';
 import { BlockHandoff, copyHandoff } from './components/BlockHandoff';
+import { ArkitectScope } from './components/arkitect-scope';
+import { ComponentShowcase } from './components/ComponentShowcase';
 import { CommandPalette, type PaletteItem } from './components/CommandPalette';
 import { AgentDock } from './components/AgentDock';
 import type { CatalogAgentView } from './lib/agent-dock';
@@ -946,105 +948,111 @@ export function App() {
         ) : active ? (
           <>
             {workspaceHeader}
-            <header className="shrink-0 border-b bg-background px-4 py-6 sm:px-10">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[0.8125rem]">
-                <nav aria-label="Breadcrumb" className="min-w-0">
-                  <ol className="flex flex-wrap items-center gap-x-2">
-                    <li>
-                      <a href="#home" className={PAGE_LINK_CLASS}>Catalog</a>
-                    </li>
-                    <li className="flex items-center gap-x-2">
-                      <span aria-hidden="true" className="text-muted-foreground">/</span>
-                      <a href={`#category/${encodeURIComponent(active.category)}`} className={PAGE_LINK_CLASS}>
-                        {categoryLabel(active.category)}
-                      </a>
-                    </li>
-                    <li className="flex min-w-0 items-center gap-x-2">
-                      <span aria-hidden="true" className="text-muted-foreground">/</span>
-                      <span aria-current="page" className="min-w-0 break-words">{active.displayName}</span>
-                    </li>
-                  </ol>
-                </nav>
-                {previousBlock || nextBlock ? (
-                  <nav aria-label={`Blocks in ${categoryLabel(active.category)}`} className="flex items-center gap-4">
-                    {previousBlock ? (
-                      <a
-                        href={`#block/${encodeURIComponent(previousBlock.componentId)}`}
-                        aria-label={`Previous block: ${previousBlock.displayName}`}
-                        title={previousBlock.displayName}
-                        className={PAGE_LINK_CLASS}
-                      >
-                        <ChevronLeft aria-hidden="true" className="size-3.5" />
-                        Previous
-                      </a>
+            <div className="showcase-scope showcase-header">
+              <ArkitectScope theme={mode}>
+                <header className="shrink-0 border-b bg-background px-4 py-6 sm:px-10">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[0.8125rem]">
+                    <nav aria-label="Breadcrumb" className="min-w-0">
+                      <ol className="flex flex-wrap items-center gap-x-2">
+                        <li>
+                          <a href="#home" className={PAGE_LINK_CLASS}>Catalog</a>
+                        </li>
+                        <li className="flex items-center gap-x-2">
+                          <span aria-hidden="true" className="text-muted-foreground">/</span>
+                          <a href={`#category/${encodeURIComponent(active.category)}`} className={PAGE_LINK_CLASS}>
+                            {categoryLabel(active.category)}
+                          </a>
+                        </li>
+                        <li className="flex min-w-0 items-center gap-x-2">
+                          <span aria-hidden="true" className="text-muted-foreground">/</span>
+                          <span aria-current="page" className="min-w-0 break-words">{active.displayName}</span>
+                        </li>
+                      </ol>
+                    </nav>
+                    {previousBlock || nextBlock ? (
+                      <nav aria-label={`Blocks in ${categoryLabel(active.category)}`} className="flex items-center gap-4">
+                        {previousBlock ? (
+                          <a
+                            href={`#block/${encodeURIComponent(previousBlock.componentId)}`}
+                            aria-label={`Previous block: ${previousBlock.displayName}`}
+                            title={previousBlock.displayName}
+                            className={PAGE_LINK_CLASS}
+                          >
+                            <ChevronLeft aria-hidden="true" className="size-3.5" />
+                            Previous
+                          </a>
+                        ) : null}
+                        {nextBlock ? (
+                          <a
+                            href={`#block/${encodeURIComponent(nextBlock.componentId)}`}
+                            aria-label={`Next block: ${nextBlock.displayName}`}
+                            title={nextBlock.displayName}
+                            className={PAGE_LINK_CLASS}
+                          >
+                            Next
+                            <ChevronRight aria-hidden="true" className="size-3.5" />
+                          </a>
+                        ) : null}
+                      </nav>
                     ) : null}
-                    {nextBlock ? (
-                      <a
-                        href={`#block/${encodeURIComponent(nextBlock.componentId)}`}
-                        aria-label={`Next block: ${nextBlock.displayName}`}
-                        title={nextBlock.displayName}
-                        className={PAGE_LINK_CLASS}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                    <h2 className="min-w-0 truncate text-xl leading-tight font-semibold tracking-[-0.02em]">
+                      {active.displayName}
+                    </h2>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <BlockCollectionControls
+                        block={active}
+                        collections={collections}
+                        writable={writable}
+                        onToggleFavorite={(block) => void toggleFavorite(block)}
+                        onChangeMembership={changeCollectionMembership}
+                      />
+                      <span
+                        className="inline-flex size-8 min-w-fit min-h-8 items-center justify-center rounded-md border px-2 font-mono text-[0.6875rem] text-muted-foreground"
+                        style={{ boxSizing: 'border-box' }}
                       >
-                        Next
-                        <ChevronRight aria-hidden="true" className="size-3.5" />
-                      </a>
-                    ) : null}
-                  </nav>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-                <h2 className="min-w-0 truncate text-xl leading-tight font-semibold tracking-[-0.02em]">
-                  {active.displayName}
-                </h2>
-                <div className="flex min-w-0 items-center gap-2">
-                  <BlockCollectionControls
-                    block={active}
-                    collections={collections}
-                    writable={writable}
-                    onToggleFavorite={(block) => void toggleFavorite(block)}
-                    onChangeMembership={changeCollectionMembership}
+                        {brandLabel(active.namespace)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <BlockHandoff key={active.componentId} block={active} />
+                  </div>
+                  <TagEditor
+                    tags={active.tags}
+                    disabled={!writable}
+                    onChange={(tags) => {
+                      void saveTags(active.componentId, tags, (redirects) => {
+                        setRemovedCard(null);
+                        tagTidy.showRedirects(redirects);
+                      });
+                    }}
                   />
-                  <span
-                    className="inline-flex size-8 min-w-fit min-h-8 items-center justify-center rounded-md border px-2 font-mono text-[0.6875rem] text-muted-foreground"
-                    style={{ boxSizing: 'border-box' }}
+                </header>
+              </ArkitectScope>
+            </div>
+            <ComponentShowcase key={active.componentId} entry={active}>
+              {FRAMED_PREVIEW_IDS.has(active.componentId) ? (
+                <iframe
+                  key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}
+                  className="min-h-0 w-full flex-1 border-0"
+                  src={frameSrc(window.location, active.componentId, 'page')}
+                  title={`${active.displayName} preview`}
+                />
+              ) : (
+                <div ref={scrollRef} className="preview-canvas min-h-0 flex-1 overflow-auto">
+                  <div
+                    className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10"
+                    data-jarvis-preview={active.category === 'jarvis' && active.slug !== 'jarvis-chat-shell' ? '' : undefined}
                   >
-                    {brandLabel(active.namespace)}
-                  </span>
+                    <PreviewFrame blockKey={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}>
+                      <GenericBlock key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`} entry={active} />
+                    </PreviewFrame>
+                  </div>
                 </div>
-              </div>
-              <div className="mt-3">
-                <BlockHandoff key={active.componentId} block={active} />
-              </div>
-              <TagEditor
-                tags={active.tags}
-                disabled={!writable}
-                onChange={(tags) => {
-                  void saveTags(active.componentId, tags, (redirects) => {
-                    setRemovedCard(null);
-                    tagTidy.showRedirects(redirects);
-                  });
-                }}
-              />
-            </header>
-            {FRAMED_PREVIEW_IDS.has(active.componentId) ? (
-              <iframe
-                key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}
-                className="min-h-0 w-full flex-1 border-0"
-                src={frameSrc(window.location, active.componentId, 'page')}
-                title={`${active.displayName} preview`}
-              />
-            ) : (
-              <div ref={scrollRef} className="preview-canvas min-h-0 flex-1 overflow-auto">
-                <div
-                  className="preview-stage flex min-h-full px-4 py-8 sm:px-8 sm:py-10"
-                  data-jarvis-preview={active.category === 'jarvis' && active.slug !== 'jarvis-chat-shell' ? '' : undefined}
-                >
-                  <PreviewFrame blockKey={`${active.componentId}:${active.revisionId}:${active.hasDemo}`}>
-                    <GenericBlock key={`${active.componentId}:${active.revisionId}:${active.hasDemo}`} entry={active} />
-                  </PreviewFrame>
-                </div>
-              </div>
-            )}
+              )}
+            </ComponentShowcase>
           </>
         ) : view === 'tags' ? (
           <>

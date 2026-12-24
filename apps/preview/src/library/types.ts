@@ -15,6 +15,15 @@ export type CatalogEntry = {
   hasDemo: boolean;
 };
 
+/** Every source file of one component, with paths relative to its source folder. */
+export type ComponentFiles = {
+  componentId: string;
+  revisionId: string;
+  entryPoint: string | null;
+  files: { path: string; content: string }[];
+  demo: { path: 'demo.tsx'; content: string } | null;
+};
+
 export type Collection = {
   id: string;
   title: string;

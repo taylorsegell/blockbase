@@ -32,7 +32,7 @@ function copyWithTextarea(text: string): boolean {
   return ok;
 }
 
-function writeClipboard(text: string): Promise<boolean> {
+export function writeClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard && window.isSecureContext) {
     return navigator.clipboard.writeText(text).then(
       () => true,

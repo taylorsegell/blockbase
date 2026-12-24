@@ -1,4 +1,4 @@
-import type { AppliedTagChange, CatalogPayload, Collection, LibraryState, TagAlias, TagAudit, TagChange, TagChangePlan } from './types';
+import type { AppliedTagChange, CatalogPayload, Collection, ComponentFiles, LibraryState, TagAlias, TagAudit, TagChange, TagChangePlan } from './types';
 
 async function parse<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -20,6 +20,10 @@ export async function fetchCatalog(): Promise<CatalogPayload> {
 
 export async function fetchLibraryState(): Promise<LibraryState> {
   return parse<LibraryState>(await fetch('/api/state'));
+}
+
+export async function fetchComponentFiles(componentId: string): Promise<ComponentFiles> {
+  return parse<ComponentFiles>(await fetch(`/api/components/${encodeURIComponent(componentId)}/files`));
 }
 
 export async function postTags(componentId: string, tags: string[]): Promise<{ state: LibraryState; redirects: TagAlias[] }> {
