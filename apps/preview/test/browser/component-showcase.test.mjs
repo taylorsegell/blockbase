@@ -15,6 +15,11 @@ const MULTI = {
 };
 const DEMO = `import { Multi } from '@block';\n\nexport default function Demo() { return <div data-demo><Multi /></div>; }\n`;
 const SOLO = `export function Solo() { return <p data-solo>Solo</p>; }\n`;
+const WIDGET = {
+  'index.ts': `// The public surface.\nexport * from './Widget.types';\nexport * from './Widget';\nexport { default } from './Widget';\n`,
+  'Widget.tsx': `export function Widget() { return <p data-widget>Widget</p>; }\nexport default Widget;\n`,
+  'Widget.types.ts': `export type WidgetProps = { label: string };\n`,
+};
 const ELIAS = `export function Elias() { return <main data-elias style={{ height: '100vh' }}>Elias</main>; }\n`;
 const LONG = `export function Long() { return <p data-long>Long</p>; }\n${Array.from({ length: 5_200 }, (_, index) => (index % 10 === 0 ? '' : `export const row${index} = "value ${index}";`)).join('\n')}\n// the last line`;
 
@@ -25,18 +30,19 @@ let opened;
 before(async () => {
   root = await mkdtemp(join(tmpdir(), 'blockbase-showcase-'));
   source = await mkdtemp(join(tmpdir(), 'blockbase-showcase-source-'));
-  const add = async (slug, displayName, files) => {
+  const add = async (slug, displayName, files, entryPoint = `${displayName}.tsx`) => {
     for (const [path, content] of Object.entries(files)) {
       await mkdir(dirname(join(source, slug, path)), { recursive: true });
       await writeFile(join(source, slug, path), content);
     }
-    return importSource(join(source, slug), { catalogRoot: root, namespace: 'local', slug, displayName, entryPoint: `${displayName}.tsx` });
+    return importSource(join(source, slug), { catalogRoot: root, namespace: 'local', slug, displayName, entryPoint });
   };
   await add('elias', 'Elias', { 'Elias.tsx': ELIAS });
   await add('long', 'Long', { 'Long.tsx': LONG });
   const multi = await add('multi', 'Multi', MULTI);
   await writeFile(join(multi.packagePath, 'demo.tsx'), DEMO);
   await add('solo', 'Solo', { 'Solo.tsx': SOLO });
+  await add('widget', 'Widget', WIDGET, 'index.ts');
   opened = await openCatalog(root);
 });
 
@@ -191,6 +197,17 @@ test('file picker shows each file, including single-file and no-demo components'
     assert.equal(await page.getByRole('button', { name: /demo/i }).count(), 0);
   });
 });
+
+test('a re-exporting entry point opens on the main component file', () => onComponent('widget', async (page) => {
+  await showCode(page);
+  assert.deepEqual((await picker(page).getByRole('button').allInnerTexts()).sort(), ['Widget.tsx', 'Widget.types.ts', 'index.ts']);
+  assert.equal(await fileButton(page, 'Widget.tsx').getAttribute('aria-pressed'), 'true');
+  assert.equal(await text(page), WIDGET['Widget.tsx']);
+
+  await fileButton(page, 'index.ts').click();
+  assert.equal(await fileButton(page, 'index.ts').getAttribute('aria-pressed'), 'true', 'an explicit pick wins');
+  assert.equal(await text(page), WIDGET['index.ts']);
+}));
 
 test('copy and download return the selected file unchanged', () => onComponent('multi', async (page, context) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(opened.url).origin });
