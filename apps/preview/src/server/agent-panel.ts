@@ -23,7 +23,7 @@ export async function startAgentPanel(
   const html = await readFile(join(dist, 'index.html'), 'utf8');
   const assets = new Map<string, { body: Buffer; type: string }>();
   for (const name of await readdir(join(dist, 'assets'))) {
-    const type = name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : undefined;
+    const type = name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.woff2') ? 'font/woff2' : undefined;
     if (type) assets.set(`${PANEL}assets/${name}`, { body: await readFile(join(dist, 'assets', name)), type });
   }
 
@@ -44,7 +44,7 @@ export async function startAgentPanel(
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'none'`,
+        'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'none'`,
       });
       res.end(html.replace('__BLOCKBASE_AGENT_CONFIG__', () => supplied));
       return true;

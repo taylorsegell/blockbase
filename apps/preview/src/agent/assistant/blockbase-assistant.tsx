@@ -7,7 +7,7 @@ import {
 import type { AssistantRuntime } from '@assistant-ui/react';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode, RefObject } from 'react';
-import { History, Minus, PanelRight } from 'lucide-react';
+import { ArrowUpRight, HelpCircle, History, Minus, PanelRight } from 'lucide-react';
 import { ConversationHistory, type ConversationHistoryProps } from './assistant-details';
 import { BlocksLogo } from './blocks-logo';
 import './blockbase-assistant.css';
@@ -114,6 +114,7 @@ function BlockbaseChatLayout({
   const sidebarSurface = useRef<HTMLDivElement>(null);
   const previousMode = useRef<ChatMode>(mode);
   const composerId = useId();
+  const helpId = useId();
   const isMini = mode === 'mini';
   const aui = useAui();
   const slots = useMemo(() => ({ messageExtras, turnKeys, partComponents }), [messageExtras, turnKeys, partComponents]);
@@ -244,7 +245,7 @@ function BlockbaseChatLayout({
                   <button key={suggestion} type="button" disabled={disabled} onClick={() => {
                     aui.composer.setText(suggestion);
                     input.current?.focus();
-                  }}>{suggestion}<span aria-hidden="true">↗</span></button>
+                  }}>{suggestion}<ArrowUpRight size={14} aria-hidden="true" /></button>
                 ))}
               </div>
             )}
@@ -260,8 +261,19 @@ function BlockbaseChatLayout({
         <div className="ark-assistant__bottom">
           {!isMini && accessory && <div className="ark-assistant__accessory">{accessory}</div>}
           <div className="ark-assistant__composer-frame">{composer}</div>
-          {!isMini && composerOptions && <div className="ark-assistant__composer-options">{composerOptions}</div>}
-          {!isMini && <div className="ark-assistant__footer"><span>{shortcutLabel} focuses the message box</span><span>Shift + Enter for a new line</span></div>}
+          {!isMini && (
+            <div className="ark-assistant__below">
+              <div className="ark-assistant__composer-options">{composerOptions}</div>
+              <span className="ark-assistant__help">
+                <button type="button" aria-label="Keyboard shortcuts" aria-describedby={helpId}><HelpCircle size={14} aria-hidden="true" /></button>
+                <span id={helpId} role="tooltip" className="ark-assistant__tip">
+                  <span><kbd>{shortcutLabel}</kbd> Focus the message box</span>
+                  <span><kbd>Shift</kbd> <kbd>Enter</kbd> New line</span>
+                  <span><kbd>Esc</kbd> Collapse to bar</span>
+                </span>
+              </span>
+            </div>
+          )}
         </div>
       </ThreadPrimitive.Root>
     </div>

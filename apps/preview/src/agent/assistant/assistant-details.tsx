@@ -4,11 +4,12 @@ import { useAuiState } from '@assistant-ui/react';
 import { isValidElement, useState } from 'react';
 import type { ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 export function ChatText() {
   const text = useAuiState(state => state.part.type === 'text' ? state.part.text : '');
   const role = useAuiState(state => state.message.role);
-  return role === 'assistant' ? <ReactMarkdown skipHtml disallowedElements={['img']} components={markdownComponents}>{text}</ReactMarkdown> : <span>{text}</span>;
+  return role === 'assistant' ? <ReactMarkdown skipHtml disallowedElements={['img']} remarkPlugins={markdownPlugins} components={markdownComponents}>{text}</ReactMarkdown> : <span>{text}</span>;
 }
 
 function linkProtocol(href: string | undefined) {
@@ -20,7 +21,13 @@ function linkProtocol(href: string | undefined) {
   }
 }
 
+const markdownPlugins = [remarkGfm];
+
 const markdownComponents = {
+  // A table is wider than the sidebar more often than not, so it scrolls sideways inside its own box.
+  table({ children }: { children?: ReactNode }) {
+    return <div className="ark-assistant__table" tabIndex={0} role="group" aria-label="Table"><table>{children}</table></div>;
+  },
   pre({ children }: { children?: ReactNode }) {
     if (isValidElement<{ className?: string; children?: ReactNode }>(children) &&
         children.type === 'code' && typeof children.props.children === 'string') {
