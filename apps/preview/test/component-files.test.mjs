@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { importSource } from '@blockbase/core';
-import { startPreviewServer } from '../dist/server/index.js';
+import { startTestPreview } from './preview-fixture.mjs';
 
 const SECRET = 'OUTSIDE-SECRET-TEXT';
 // A blank line, an unmatched quote, tabs, CRLF, non-ASCII text and no final newline, so any change to the text shows.
@@ -75,7 +75,7 @@ before(async () => {
   await writeFile(join(card.packagePath, 'demo.tsx'), DEMO);
   solo = await importSolo('solo', 'Solo');
 
-  server = await startPreviewServer({ catalogRoot, port: await freePort() });
+  server = await startTestPreview({ catalogRoot, port: await freePort() });
   base = server.url.replace(/\/$/, '');
 });
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { importSource } from '@blockbase/core';
-import { startPreviewServer } from '../dist/server/index.js';
+import { startTestPreview } from './preview-fixture.mjs';
 
 let dir;
 let catalogRoot;
@@ -53,7 +53,7 @@ before(async () => {
   );
   await writeFile(join(disc, 'mark.svg'), '<svg xmlns="http://www.w3.org/2000/svg" data-disc="1"></svg>\n');
   await importSource(disc, { catalogRoot, namespace: 'buttons', slug: 'disc', displayName: 'Player' });
-  server = await startPreviewServer({ catalogRoot, port: await freePort() });
+  server = await startTestPreview({ catalogRoot, port: await freePort() });
   base = server.url.replace(/\/$/, '');
 });
 

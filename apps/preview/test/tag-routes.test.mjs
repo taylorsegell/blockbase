@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { rebuildIndex } from '@blockbase/core';
 import { locksIn, removeCatalog, snapshot, tagCatalog, tagsBySlug, writeTags } from '../../../packages/core/test/tag-catalog.mjs';
-import { startPreviewServer } from '../dist/server/index.js';
+import { startTestPreview } from './preview-fixture.mjs';
 
 const START = { a: ['icons', 'dark'], b: ['Icon', 'icons'], c: ['icon'], d: ['Hero', 'Logo Grid'] };
 let root;
@@ -37,7 +37,7 @@ const pageTags = async () => Object.fromEntries((await request('/api/catalog')).
 before(async () => {
   delete process.env.BLOCKBASE_HISTORY;
   root = await tagCatalog(START);
-  server = await startPreviewServer({ catalogRoot: root, port: await freePort() });
+  server = await startTestPreview({ catalogRoot: root, port: await freePort() });
 });
 
 beforeEach(async () => {

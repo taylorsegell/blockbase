@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { importSource } from '@blockbase/core';
-import { startPreviewServer } from '../dist/server/index.js';
+import { startTestPreview } from './preview-fixture.mjs';
 
 // Agent hosts in this file store threads under a temporary directory, never the per-user default.
 const previousStateDir = process.env.BLOCKBASE_STATE_DIR;
@@ -42,7 +42,7 @@ test('the isolated sidebar origin serves the browser client and its scoped agent
     await writeFile(component, "export function AgentFixture() { return <div>agent-panel-fixture-94</div>; }\n");
     await importSource(component, { catalogRoot, displayName: 'AgentFixture' });
     const args = [fileURLToPath(new URL('../../../packages/mcp/test/fixtures/agent-adapter.mjs', import.meta.url))];
-    preview = await startPreviewServer({
+    preview = await startTestPreview({
       catalogRoot, port: await freePort(),
       agent: { workspace, adapter: { id: 'fixture', command: process.execPath, args } },
     });
@@ -116,7 +116,7 @@ async function panelFixture(t, agentOptions = {}) {
   await importSource(component, { catalogRoot, displayName: 'AgentFixture' });
   const args = [fileURLToPath(new URL('../../../packages/mcp/test/fixtures/agent-adapter.mjs', import.meta.url))];
   const start = async () => {
-    const preview = await startPreviewServer({
+    const preview = await startTestPreview({
       catalogRoot, port: await freePort(),
       agent: { workspace, adapter: { id: 'fixture', command: process.execPath, args }, stateDir: threadState, ...agentOptions },
     });
@@ -363,7 +363,7 @@ test('the panel accepts each permitted catalog origin exactly and names only the
   await importSource(component, { catalogRoot, displayName: 'AgentFixture' });
   const args = [fileURLToPath(new URL('../../../packages/mcp/test/fixtures/agent-adapter.mjs', import.meta.url))];
   const port = await freePort();
-  const preview = await startPreviewServer({
+  const preview = await startTestPreview({
     catalogRoot, port,
     allowedHosts: ['Blocks.Local', '.wild.test', 'bad host', 'evil.test:1', 'a/b'],
     agent: { workspace, adapter: { id: 'fixture', command: process.execPath, args }, stateDir: join(directory, 'state') },

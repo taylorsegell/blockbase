@@ -235,7 +235,7 @@ function staticImports(source, base) {
 }
 
 test('dock D9 should keep the startup bearer out of every catalog-origin response', { timeout: 120_000 }, async () => {
-  const { startPreviewServer } = await import('../dist/server/index.js');
+  const { startTestPreview } = await import('./preview-fixture.mjs');
   const { importSource } = await import('@blockbase/core');
   const directory = await mkdtemp(join(tmpdir(), 'blockbase-agent-dock-'));
   const workspace = join(directory, 'workspace');
@@ -247,7 +247,7 @@ test('dock D9 should keep the startup bearer out of every catalog-origin respons
     await writeFile(component, "export function DockFixture() { return <div>agent-dock-fixture</div>; }\n");
     await importSource(component, { catalogRoot, displayName: 'DockFixture' });
     const args = [fileURLToPath(new URL('../../../packages/mcp/test/fixtures/agent-adapter.mjs', import.meta.url))];
-    preview = await startPreviewServer({
+    preview = await startTestPreview({
       catalogRoot, port: await freePort(),
       agent: { workspace, adapter: { id: 'fixture', command: process.execPath, args } },
     });

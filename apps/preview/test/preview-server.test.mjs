@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { importPaste, importSource } from '@blockbase/core';
-import { startPreviewServer } from '../dist/server/index.js';
+import { startTestPreview } from './preview-fixture.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let dir;
@@ -51,7 +51,7 @@ before(async () => {
   dir = await mkdtemp(join(tmpdir(), 'blockbase-preview-test-'));
   catalogRoot = join(dir, 'catalog');
   await importCard('first-card', 'FirstCard');
-  server = await startPreviewServer({ catalogRoot, port: await freePort() });
+  server = await startTestPreview({ catalogRoot, port: await freePort() });
   base = server.url.replace(/\/$/, '');
 });
 
@@ -275,7 +275,7 @@ test('src/server never imports from components/', async () => {
 test('a busy port rejects with EADDRINUSE and leaves no server running', async () => {
   const started = Date.now();
   await assert.rejects(
-    () => startPreviewServer({ catalogRoot, port: server.port }),
+    () => startTestPreview({ catalogRoot, port: server.port }),
     (error) => error.code === 'EADDRINUSE',
   );
   assert.ok(Date.now() - started < 10_000);
