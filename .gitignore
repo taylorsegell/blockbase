@@ -29,6 +29,7 @@ coverage/
 .agents/
 .pouch/
 .impeccable/
+.post-development/
 .cursor/
 /.claude/
 /process/
