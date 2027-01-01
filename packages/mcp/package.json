@@ -32,14 +32,14 @@
     "test": "pnpm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.12.1",
+    "@agentclientprotocol/sdk": "2.16.1",
     "@blockbase/contracts": "workspace:*",
     "@blockbase/core": "workspace:*",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "typescript": "^5.9.2"
   },
   "repository": {
